@@ -101,7 +101,8 @@ function need(c) {
     p = { el, media: c.media }; pool.set(c.id, p);
     el.onseeked = el.onloadeddata = () => player.onframe();
   }
-  if (ac && !p.src) { try { p.src = ac.createMediaElementSource(p.el); p.g = ac.createGain(); p.g.gain.value = 0; p.src.connect(p.g).connect(ac.destination); } catch { p.src = null; } }
+  // Desde aquí manda la ganancia: el elemento pudo quedar silenciado mientras no había salida de audio.
+  if (ac && !p.src) { try { p.src = ac.createMediaElementSource(p.el); p.g = ac.createGain(); p.g.gain.value = 0; p.src.connect(p.g).connect(ac.destination); p.el.volume = 1; p.el.muted = false; } catch { p.src = null; } }
   return p;
 }
 export function sync(t, ops) {
