@@ -44,8 +44,10 @@ function gl() {
   const sh = (t, s) => { const o = g.createShader(t); g.shaderSource(o, s); g.compileShader(o); return o; };
   const p = g.createProgram();
   g.attachShader(p, sh(g.VERTEX_SHADER, 'attribute vec2 a;varying vec2 u;void main(){u=vec2(a.x,1.-a.y);gl_Position=vec4(a*2.-1.,0,1);}'));
-  g.attachShader(p, sh(g.FRAGMENT_SHADER, `precision mediump float;varying vec2 u;uniform sampler2D i;uniform float b,c,s,t,v,f;
-    void main(){vec4 q=texture2D(i,u);vec3 k=q.rgb;k+=b;k=(k-.5)*(1.+c)+.5;k*=vec3(1.+t*.22,1.+t*.03,1.-t*.25);
+  g.attachShader(p, sh(g.FRAGMENT_SHADER, `precision mediump float;varying vec2 u;uniform sampler2D i;uniform float b,c,s,t,v,f,n,x,y;
+    void main(){vec4 q=texture2D(i,u);vec3 k=q.rgb;
+    if(n>0.){vec3 m=(texture2D(i,u+vec2(x,0.)).rgb+texture2D(i,u-vec2(x,0.)).rgb+texture2D(i,u+vec2(0.,y)).rgb+texture2D(i,u-vec2(0.,y)).rgb)*.25;vec3 d=k-m;k+=clamp(d*n*2.2,-.18,.18)*smoothstep(.004,.03,length(d));}
+    k+=b;k=(k-.5)*(1.+c)+.5;k*=vec3(1.+t*.22,1.+t*.03,1.-t*.25);
     float l=dot(k,vec3(.299,.587,.114));k=mix(vec3(l),k,1.+s);k=mix(k,k*.78+.14,f);
     vec2 d=u-.5;k*=1.-v*smoothstep(.15,.6,dot(d,d)*1.4);gl_FragColor=vec4(clamp(k,0.,1.)*q.a,q.a);}`));
   g.linkProgram(p); g.useProgram(p);
@@ -53,7 +55,7 @@ function gl() {
   const a = g.getAttribLocation(p, 'a'); g.enableVertexAttribArray(a); g.vertexAttribPointer(a, 2, g.FLOAT, false, 0, 0);
   g.bindTexture(g.TEXTURE_2D, g.createTexture());
   for (const [k, v] of [[g.TEXTURE_WRAP_S, g.CLAMP_TO_EDGE], [g.TEXTURE_WRAP_T, g.CLAMP_TO_EDGE], [g.TEXTURE_MIN_FILTER, g.LINEAR], [g.TEXTURE_MAG_FILTER, g.LINEAR]]) g.texParameteri(g.TEXTURE_2D, k, v);
-  const U = Object.fromEntries([...'bcstvf'].map(k => [k, g.getUniformLocation(p, k)]));
+  const U = Object.fromEntries([...'bcstvfnxy'].map(k => [k, g.getUniformLocation(p, k)]));
   return (GL = { c, g, U });
 }
 function graded(src, w, h, fx) {
@@ -63,7 +65,8 @@ function graded(src, w, h, fx) {
   if (G.c.width !== w || G.c.height !== h) { G.c.width = w; G.c.height = h; }
   G.g.viewport(0, 0, w, h);
   G.g.texImage2D(G.g.TEXTURE_2D, 0, G.g.RGBA, G.g.RGBA, G.g.UNSIGNED_BYTE, cache.fx);
-  for (const k in G.U) G.g.uniform1f(G.U[k], fx[k] || 0);
+  const kpx = Math.max(1, Math.min(4, fx.z || 1)), all = { ...fx, x: kpx / w, y: kpx / h };
+  for (const k in G.U) G.g.uniform1f(G.U[k], all[k] || 0);
   G.g.drawArrays(G.g.TRIANGLE_STRIP, 0, 4);
   return G.c;
 }
@@ -104,7 +107,7 @@ function pane(x, s, X, Y, w, h, q, fx) {
     const vh = Math.min(h, h / q.h), vw = Math.min(w, w / q.w); X += (w - vw) / 2; Y += (h - vh) / 2; w = vw; h = vh; q = { ...q, w: Math.min(1, q.w), h: Math.min(1, q.h) };
   }
   const iw = w / q.w, ih = h / q.h, dx = -(q.x - q.w / 2) * iw, dy = -(q.y - q.h / 2) * ih;
-  if (fx) x.drawImage(graded({ draw: (g, _, __, a, b) => s.draw(g, dx * a / w, dy * b / h, iw * a / w, ih * b / h) }, w, h, fx), X, Y, w, h);
+  if (fx) x.drawImage(graded({ draw: (g, _, __, a, b) => s.draw(g, dx * a / w, dy * b / h, iw * a / w, ih * b / h) }, w, h, { ...fx, z: iw / s.w }), X, Y, w, h);
   else { x.beginPath(); x.rect(X, Y, w, h); x.clip(); s.draw(x, X + dx, Y + dy, iw, ih); }
   x.restore();
 }
@@ -131,9 +134,9 @@ export function drawClip(x, W, H, c, t, get) {
   x.translate(W / 2 + c.x * W, H / 2 + c.y * H); x.rotate(c.rot * Math.PI / 180);
   if (c.rad > 0 || (cover && (c.scale !== 1 || c.x || c.y || c.rot))) { rrect(x, -w / 2 * c.scale, -h / 2 * c.scale, w * c.scale, h * c.scale, c.rad * Math.min(w, h) * c.scale / 2); x.clip(); }
   x.translate(mx, my); x.scale(c.flip ? -k : k, k);
-  const fx = c.fx, on = fx.b || fx.c || fx.s || fx.t || fx.v || fx.f;
+  const fx = { ...c.fx, n: c.nit || 0 }, on = fx.b || fx.c || fx.s || fx.t || fx.v || fx.f || fx.n;
   if (cover && c.lay) panes(c.lay, W, H).forEach(([a, b, pw, ph], i) => { const X = Math.round(a * W), Y = Math.round(b * H), w2 = Math.round((a + pw) * W) - X, h2 = Math.round((b + ph) * H) - Y; pane(x, s, X - W / 2, Y - H / 2, w2, h2, cropAt(c.lay.crops[i], c.type === 'image' ? c.in : srcTime(c, t), s.w / s.h, w2 / h2), on ? fx : null); });
-  else if (on) x.drawImage(graded({ draw: (g, X, Y, a, b) => s.draw(g, X - (iw - w) / 2 * a / w, Y - (ih - h) / 2 * b / h, iw * a / w, ih * b / h) }, w, h, fx), -w / 2, -h / 2, w, h);
+  else if (on) x.drawImage(graded({ draw: (g, X, Y, a, b) => s.draw(g, X - (iw - w) / 2 * a / w, Y - (ih - h) / 2 * b / h, iw * a / w, ih * b / h) }, w, h, { ...fx, z: iw / s.w }), -w / 2, -h / 2, w, h);
   else s.draw(x, -iw / 2, -ih / 2, iw, ih);
   x.restore();
   boxes[c.id] = { cx: .5 + c.x, cy: .5 + c.y, w: w * c.scale / W, h: h * c.scale / H, rot: c.rot };

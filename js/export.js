@@ -4,7 +4,7 @@ import { S, M, RATIOS, total, mediaOf, srcTime } from './model.js';
 import { plan, visuals, render } from './engine.js';
 import { mix, audible } from './media.js';
 
-async function codecs(w, h, bitrate) {
+export async function codecs(w, h, bitrate) {
   const o = { width: w, height: h, bitrate };
   const aac = async () => { if (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192000 })) return true; try { const m = await import('@mediabunny/aac-encoder'); m.registerAacEncoder(); return await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192000 }); } catch { return false; } };
   if (await canEncodeVideo('avc', o)) return { ext: 'mp4', v: 'avc', a: (await aac()) ? 'aac' : 'opus' };

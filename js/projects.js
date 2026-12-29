@@ -26,7 +26,7 @@ export async function list() {
 export async function freshName() { let used = []; try { used = (await list()).map(p => p.name); } catch { } let n = 1, s = 'Mi video'; while (used.includes(s)) s = 'Mi video ' + ++n; return s; }
 export async function load(id) {
   const j = await store.get('kv', 'p:' + id); if (!j) return null;
-  const P = JSON.parse(j), files = new Map(); for (const m of P.media) { const f = await store.get('files', m.id); if (f) files.set(m, f); }
+  const P = JSON.parse(j), files = new Map(); for (const m of P.media) { const f = await store.get('files', m.id); if (f) files.set(m, [f, m.voz && await store.get('files', m.id + ':voz').catch(() => null)]); }
   const lost = P.media.filter(m => !files.has(m)); P.media = P.media.filter(m => files.has(m)); const has = new Set(P.media.map(m => m.id)); P.clips = P.clips.filter(c => !c.media || has.has(c.media));
   return { P, files, lost: lost.length };
 }
@@ -41,13 +41,13 @@ const inUse = async () => { const u = new Set(S.P.media.map(m => m.id)); for (co
 // Al abrir, y solo si no hay otra pestaña con Tijera, se quitan los archivos que ya no usa ningún proyecto.
 export async function sweep() {
   if (!navigator.locks) return;
-  await navigator.locks.request('tijera', { ifAvailable: true }, async l => { if (!l) return; const u = await inUse(); for (const k of await store.keys('files')) if (!u.has(k)) await store.del('files', k); });
+  await navigator.locks.request('tijera', { ifAvailable: true }, async l => { if (!l) return; const u = await inUse(); for (const k of await store.keys('files')) if (!u.has(String(k).split(':')[0])) await store.del('files', k); });
   navigator.locks.request('tijera', { mode: 'shared' }, () => new Promise(() => {})).catch(() => {});
 }
 async function remove(id) {
   await chain.catch(() => {});
   const j = await store.get('kv', 'p:' + id); await store.del('kv', 'p:' + id); await store.del('kv', 'm:' + id);
-  if (!j) return; const u = await inUse(); for (const m of JSON.parse(j).media) if (!u.has(m.id)) await store.del('files', m.id);
+  if (!j) return; const u = await inUse(); for (const m of JSON.parse(j).media) if (!u.has(m.id)) { await store.del('files', m.id); await store.del('files', m.id + ':voz'); }
 }
 async function copy(id) {
   const P = JSON.parse(await store.get('kv', 'p:' + id)), m = await store.get('kv', 'm:' + id), n = newId(), names = (await list()).map(p => p.name); let s = P.name + ' (copia)', i = 1; while (names.includes(s)) s = `${P.name} (copia ${++i})`;

@@ -24,6 +24,13 @@ export async function importFile(file) {
 }
 export function attach(m, file) { M.set(m.id, { file, url: URL.createObjectURL(file), peaks: null, thumbs: [], prog: 0 }); return m; }
 
+// Pista de voz mejorada de un archivo (ver voice.js).
+export async function attachVoz(id, file) {
+  const r = M.get(id); if (!r) return; const a = await new Input({ formats: ALL_FORMATS, source: new BlobSource(file) }).getPrimaryAudioTrack();
+  if (r.voz) URL.revokeObjectURL(r.voz.url); r.voz = { file, a, url: URL.createObjectURL(file) };
+}
+const clean = c => (c.voz && M.get(c.media)?.voz) || null;
+
 // Ondas y miniaturas, en segundo plano.
 export async function analyse(m, tick) {
   const r = M.get(m.id);
@@ -93,12 +100,12 @@ export const player = {
   clear() { for (const [id] of pool) drop(id); },
 };
 function drop(id) { const p = pool.get(id); if (!p) return; p.el.pause(); p.src?.disconnect(); p.g?.disconnect(); p.el.removeAttribute('src'); p.el.load(); pool.delete(id); }
-function need(c) {
-  let p = pool.get(c.id);
-  if (p && p.media !== c.media) { drop(c.id); p = null; }
+function need(c, key, voz) {
+  let p = pool.get(key); const url = (voz || M.get(c.media)).url;
+  if (p && p.url !== url) { drop(key); p = null; }
   if (!p) {
-    const el = elt(c.type === 'audio' ? 'audio' : 'video', M.get(c.media).url);
-    p = { el, media: c.media }; pool.set(c.id, p);
+    const el = elt(voz || c.type === 'audio' ? 'audio' : 'video', url);
+    p = { el, url }; pool.set(key, p);
     el.onseeked = el.onloadeddata = () => player.onframe();
   }
   // Desde aquí manda la ganancia: el elemento pudo quedar silenciado mientras no había salida de audio.
@@ -111,8 +118,11 @@ export function sync(t, ops) {
     if (!c.media || c.type === 'image' || !M.has(c.media)) continue;
     const m = mediaOf(c), au = audible(c), sp = span(c), near = t > sp.s0 - 2.5 && t < sp.e0 + .3;
     if (!vis.has(c) && !(near && (au || c.type === 'video'))) continue;
-    keep.add(c.id);
-    const p = need(c), el = p.el, on = vis.has(c) || (au && t >= sp.s && t < sp.e);
+    // Con la voz mejorada, el video va mudo y suena la pista limpia.
+    const vz = clean(c), parts = !vz ? [[c.id, null, au]] : c.type === 'audio' ? [[c.id, vz, au]] : [[c.id, null, false], [c.id + '~', vz, au]];
+    for (const [key, src, au] of parts) {
+    if (src && !au) continue; keep.add(key);
+    const p = need(c, key, src), el = p.el, on = (vis.has(c) && !(src && c.type === 'video')) || (au && t >= sp.s && t < sp.e);
     const raw = srcTime(c, on ? t : Math.max(t, sp.s0)), want = Math.max(0, Math.min(m.dur - .03, raw)), hold = raw < 0 || raw > m.dur - .03;
     const g = on && S.playing && au ? gainAt(c, t, sp) : 0;
     if (p.g) p.g.gain.setTargetAtTime(g, ac.currentTime, .012); else { el.volume = Math.min(1, g); el.muted = !g; }
@@ -123,6 +133,7 @@ export function sync(t, ops) {
       const r = Math.max(.0625, Math.min(16, c.speed * (Math.abs(off) > .05 ? 1 - Math.sign(off) * .06 : 1)));
       if (Math.abs(el.playbackRate - r) > .001) el.playbackRate = r;
     } else { if (!el.paused) el.pause(); if (Math.abs(off) > .012 && !el.seeking) el.currentTime = want; }
+    }
   }
   for (const id of [...pool.keys()]) if (!keep.has(id)) drop(id);
 }
@@ -142,9 +153,9 @@ class Fifo {                                              // cola de muestras es
   at(c, i) { i -= this.base; return i >= 0 && i < this.len ? this.ch[c][i] : 0; }
   forget(i) { const k = Math.min(this.len, i - this.base); if (k > 1 << 15) { for (const c of this.ch) c.copyWithin(0, k, this.len); this.base += k; this.len -= k; } }
 }
-class Reader {                                            // lee un clip a la frecuencia de salida, con velocidad sin cambiar el tono
+export class Reader {                                            // lee un clip a la frecuencia de salida, con velocidad sin cambiar el tono
   constructor(c, from, rate) {
-    const r = M.get(c.media), it = new AudioBufferSink(r.a).buffers(from); let pos = null;
+    const r = M.get(c.media), it = new AudioBufferSink(clean(c)?.a || r.a).buffers(from); let pos = null;
     this.rate = rate; this.speed = c.speed; this.p = 0; this.out = 0;
     this.f = new Fifo(async f => {
       const { value, done } = await it.next(); if (done) return false;

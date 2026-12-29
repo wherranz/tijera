@@ -2,11 +2,12 @@
 import * as Mo from './model.js';
 import { $, h, icon, toast, dialog, closeDlg, store } from './util.js';
 import { render, plan, boxes, FONTS } from './engine.js';
-import { importFile, attach, analyse, player, sync, liveSource, PPS, audible } from './media.js';
+import { importFile, attach, attachVoz, analyse, player, sync, liveSource, PPS, audible } from './media.js';
 import * as Pa from './panels.js';
 import { claude } from './speech.js';
 import { demo } from './demo.js';
 import * as Pr from './projects.js';
+import { voiceJob, hdDialog, hdBack, setEnhanceActions } from './enhance.js';
 import { newLay, panes, cropAt, setCrop } from './layout.js';
 import { cropDialog, setCropActions, subject, framed } from './crop.js';
 const { S, M, commit, clip, end, total, fmt, RATIOS } = Mo;
@@ -31,7 +32,7 @@ const A = {
   addText(preset) { const c = Mo.makeClip('text', { preset }); Mo.place(c, null, S.t); S.P.clips.push(c); S.sel = c.id; commit(); A.seek(c.start + .5); if (innerWidth <= 1080) A.tab('clip'); setTimeout(() => $('ttl')?.select()); },
   target() { const c = clip(S.cut) || (Mo.selClip() && 'trans' in Mo.selClip() ? Mo.selClip() : null); if (c) return c; const q = S.P.clips.filter(k => 'trans' in k && Mo.prevOf(k)); return q.sort((a, b) => Math.abs(a.start - S.t) - Math.abs(b.start - S.t))[0] || null; },
   preview(c) { A.seek(Math.max(0, c.start - 1)); A.play(); const stop = c.start + 1; const f = () => { if (!S.playing) return; if (player.now() > stop) return A.pause(); requestAnimationFrame(f); }; setTimeout(f, 400); },
-  detach(c) { const m = Mo.mediaOf(c); if (!m?.hasAudio || c.type !== 'video' || c.silent) return toast('Selecciona un video que tenga sonido'); const a = Mo.makeClip('audio', { media: c.media, in: c.in, dur: c.dur, speed: c.speed, vol: c.vol, fadeIn: c.fadeIn, fadeOut: c.fadeOut }); c.silent = true; Mo.place(a, null, c.start); S.P.clips.push(a); S.sel = a.id; commit(); toast('Audio separado. Arrástralo para moverlo respecto al video.', 4500); },
+  detach(c) { const m = Mo.mediaOf(c); if (!m?.hasAudio || c.type !== 'video' || c.silent) return toast('Selecciona un video que tenga sonido'); const a = Mo.makeClip('audio', { media: c.media, in: c.in, dur: c.dur, speed: c.speed, vol: c.vol, voz: c.voz, fadeIn: c.fadeIn, fadeOut: c.fadeOut }); c.silent = true; Mo.place(a, null, c.start); S.P.clips.push(a); S.sel = a.id; commit(); toast('Audio separado. Arrástralo para moverlo respecto al video.', 4500); },
   async save(blob, ext) {
     const f = (S.P.name || 'video').replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.' + ext;
     if (window.claude) { const d = await claude('downloads'); if (!d) return toast('Esta vista no permite guardar archivos. Abre la página en claude.ai desde un navegador.', 6000); try { await d.save({ filename: f, data: blob }); toast('Archivo guardado'); } catch (e) { if (e.code !== 'declined') toast('No se pudo guardar: ' + e.message, 6000); } }
@@ -43,15 +44,18 @@ const A = {
   fit() { const T = Math.max(4, total()); zoom = Math.max(.5, Math.min(400, (sc.clientWidth - left - 40) / T)); $('zoom').value = Math.log2(zoom); sc.scrollLeft = 0; timeline(); },
 };
 A.crop = c => cropDialog(c?.id ? c : undefined);
-Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A);
+Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A); setEnhanceActions(A); Object.assign(A, { voiceJob, hdDialog, hdBack });
 // Cambia el proyecto abierto. Lo que estuviera a medias en el anterior se detiene.
 function swap(P, id, files) {
   if (sv) Pr.save().catch(() => {});                      // el último cambio del anterior, aunque llegue justo ahora
   Pa.leave(); player.pause(); player.clear(); for (const r of M.values()) URL.revokeObjectURL(r.url); M.clear();
-  S.pid = id; S.P = P; S.sel = S.cut = null; S.t = 0; for (const [m, f] of files || []) attach(m, f);
+  S.pid = id; S.P = P; S.sel = S.cut = null; S.t = 0; for (const [m, [f, v]] of files || []) { attach(m, f); if (v) attachVoz(m.id, v).then(draw).catch(console.warn); }
   Mo.resetHistory(); clearTimeout(sv); sv = null; size(); A.fit();
   for (const m of P.media) analyse(m, () => { timeline(); draw(); }).then(lazyPanel).catch(console.error);
 }
+// Añade al proyecto un archivo creado aquí (la versión HD).
+A.adopt = async (f, extra) => { const m = await importFile(f); Object.assign(m, extra); S.P.media.push(m); A.keep(m.id, f, m.name); analyse(m, () => { timeline(); draw(); }).then(lazyPanel).catch(console.error); return m; };
+A.keep = (key, f, name) => store.set('files', key, f).catch(e => { full ||= e?.name === 'QuotaExceededError'; saved(false); toast(full ? `No queda espacio para guardar «${name}». Exporta antes de cerrar.` : 'Aquí no se puede guardar. Exporta antes de cerrar.', 9000); });
 function fresh(name) { const P = Mo.newProject(); P.name = name; swap(P, Pr.newId()); }
 Object.assign(A, {
   projects: Pr.projectsDialog,

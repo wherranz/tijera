@@ -98,6 +98,7 @@ const PAN = {
     const caps = Mo.capClips().length, vid = Mo.onTrack(Mo.mainTrack().id).some(c => c.type === 'video'), out = [h('h2', {}, 'Edición automática'),
       h('h3', {}, 'Reencuadre'), ...(st.rf ? [h('p', { id: 'rft' }, 'Buscando caras…'), h('div', { className: 'bar' }, h('i', { id: 'rfb', style: `width:${st.rf.p * 100}%` })), h('button', { className: 'wide', onclick: () => st.rf.ctl.abort() }, 'Cancelar')]
         : [h('p', {}, `Busca las caras y coloca el recuadro solo para el formato ${S.P.ratio}. Si hay dos personas separadas, las pone en dos paneles.`), h('button', { className: 'wide', id: 'autorf', disabled: !vid, onclick: reframeAll }, 'Encuadrar todo el video'), h('button', { className: 'wide', style: 'margin-top:8px', disabled: !vid, onclick: () => A.crop() }, 'Elegir el recuadro a mano')]),
+      ...better(),
       h('h3', {}, 'Quitar silencios'),
       slider('Pausa mínima', () => st.min, v => { st.min = v; }, { min: .25, max: 2, step: .05, f: v => v.toFixed(2) + ' s', done: () => { st.sil = null; panel('magia'); } })];
     if (st.sil) { const s = st.sil.reduce((a, [x, y]) => a + y - x, 0); out.push(h('p', {}, st.sil.length ? `Encontré ${st.sil.length} pausas. El video quedará ${s.toFixed(1)} segundos más corto.` : 'No hay pausas de esa duración.'), st.sil.length ? h('button', { className: 'go wide', onclick: () => { for (const [a, b] of [...st.sil].reverse()) Mo.cutRange(a, b); toast(`Quité ${st.sil.length} pausas`); st.sil = null; commit(); } }, 'Quitar pausas') : null); }
@@ -213,9 +214,13 @@ export function props() {
   if (m && m.kind !== 'image') {
     k.push(h('h3', {}, 'Tiempo y sonido'), ((e0) => slider('Velocidad', () => Math.log2(c.speed), v => { const s = Math.round(2 ** v * 20) / 20; c.dur = c.dur * c.speed / s; c.speed = s; }, { min: -2, max: 2, step: .05, f: v => (Math.round(2 ** v * 20) / 20).toFixed(2) + '×', live: () => { live(); A.timeline(); }, done: () => A.speed(c, e0) }))(end(c)));
     if (m.hasAudio && !c.silent) k.push(slider('Volumen', () => c.vol, set('vol'), { max: 2, live, done }));
+    if (m.hasAudio && !c.silent) k.push(check('Mejorar la voz', c.voz, v => A.voiceJob([m], v, m.voz || 'natural')), c.voz ? select('Limpieza', m.voz || 'natural', { natural: 'Natural', fuerte: 'Fuerte' }, v => A.voiceJob([m], true, v)) : '');
     if (c.type === 'video' && m.hasAudio) k.push(c.silent ? h('button', { className: 'wide', onclick: () => { c.silent = false; commit(); } }, 'Recuperar el audio del video') : h('button', { className: 'wide', onclick: () => A.detach(c) }, icon('audio'), ' Separar el audio'));
   }
   if (c.media) k.push(slider('Entrada suave', () => c.fadeIn, set('fadeIn'), { max: 5, step: .1, f: v => v.toFixed(1) + ' s', ...o }), slider('Salida suave', () => c.fadeOut, set('fadeOut'), { max: 5, step: .1, f: v => v.toFixed(1) + ' s', ...o }));
+  if (c.type === 'video') k.push(h('h3', {}, 'Calidad de imagen'), h('p', {}, `${m.w} × ${m.h}. ${Math.min(m.w, m.h) >= 1080 ? 'Ya está en Full HD.' : 'Por debajo de Full HD.'}`),
+    m.hd && S.P.media.some(q => q.id === m.hd.from) ? h('button', { className: 'wide', id: 'hdback', style: 'margin-bottom:10px', onclick: () => A.hdBack(m) }, 'Volver al video original') : Math.min(m.w, m.h) < 1080 ? h('button', { className: 'wide', id: 'hd', style: 'margin-bottom:10px', onclick: () => A.hdDialog(m, c) }, 'Mejorar a Full HD') : '');
+  if (c.type === 'video' || c.type === 'image') k.push(slider('Nitidez', () => c.nit || 0, set('nit'), o));
   if (c.type === 'video' || c.type === 'image') k.push(h('h3', {}, 'Encuadre'), h('button', { className: 'wide', id: 'pcrop', style: 'margin-bottom:10px', onclick: () => A.crop(c) }, icon('crop'), ' Elegir el recuadro'),
     select('Ajuste', c.fit, { cover: 'Llenar', contain: 'Completo', blur: 'Fondo borroso' }, v => { c.fit = v; commit(); }), select('Movimiento', c.motion, { none: 'Ninguno', acercar: 'Acercar', alejar: 'Alejar', izquierda: 'A la izquierda', derecha: 'A la derecha', pulso: 'Pulso' }, v => { c.motion = v; commit(); }),
     slider('Tamaño', () => c.scale, set('scale'), { min: .1, max: 4, ...o }), slider('Rotación', () => c.rot, set('rot'), { min: -180, max: 180, step: 1, f: v => v + '°', ...o }), slider('Opacidad', () => c.op, set('op'), o), slider('Esquinas', () => c.rad, set('rad'), o), check('Voltear', c.flip, v => { c.flip = v; commit(); }),
@@ -223,7 +228,7 @@ export function props() {
     c.track === Mo.mainTrack().id && Mo.onTrack(c.track).length > 1 ? h('button', { className: 'wide', style: 'margin-top:8px', onclick: () => A.pip(c) }, 'Poner encima, en pequeño') : '',
     h('h3', {}, 'Filtro'), h('div', { className: 'grid' }, Object.entries(FILTERS).map(([n, f]) => h('button', { 'aria-pressed': JSON.stringify(f) === JSON.stringify(c.fx), style: 'font-size:13px;padding:6px 4px' + (JSON.stringify(f) === JSON.stringify(c.fx) ? ';box-shadow:inset 0 0 0 2px var(--hot)' : ''), onclick: () => { c.fx = { ...f }; commit(); } }, n))), h('div', { style: 'height:10px' }),
     ...[['Brillo', 'b', .5], ['Contraste', 'c', .8], ['Saturación', 's', 1], ['Temperatura', 't', 1], ['Viñeta', 'v', 1, 0], ['Desvaído', 'f', 1, 0]].map(([n, q, mx, mn]) => slider(n, () => c.fx[q], v => { c.fx[q] = v; }, { min: mn ?? -mx, max: mx, ...o })),
-    h('button', { className: 'wide', onclick: () => { for (const q of S.P.clips) if (q.fx && q.track === c.track) q.fx = { ...c.fx }; commit(); toast('Color copiado a toda la pista'); } }, 'Copiar color a toda la pista'));
+    h('button', { className: 'wide', onclick: () => { for (const q of S.P.clips) if (q.fx && q.track === c.track) { q.fx = { ...c.fx }; q.nit = c.nit; } commit(); toast('Color copiado a toda la pista'); } }, 'Copiar color a toda la pista'));
   p.replaceChildren(...k); if (same) p.scrollTop = y;
 }
 export function markCap(t) { follow(t); const c = S.P.clips.find(c => c.type === 'cap' && t >= c.start && t < end(c)); document.querySelectorAll('.seg.on').forEach(e => { if (e.dataset.id !== c?.id) e.classList.remove('on'); }); if (c) document.querySelector(`.seg[data-id="${c.id}"]`)?.classList.add('on'); }
@@ -234,6 +239,12 @@ async function reframeAll() {
   try { const r = await autoAll(p => { if (!st.rf) return; st.rf.p = p; if ($('rfb')) { $('rfb').style.width = p * 100 + '%'; $('rft').textContent = `Buscando caras… ${Math.floor(p * 100)}%`; } }, ctl.signal); toast(r.n ? 'Encuadre listo. Con «Elegir el recuadro» lo corriges a mano.' : 'No encontré caras claras. Elige el recuadro a mano.', 5000); }
   catch (e) { if (e.name !== 'AbortError') { console.error(e); toast('No se pudo. ' + e.message, 6000); } }
   st.rf = null; if ($('panel').dataset.t === 'magia') panel('magia');
+}
+// Voz e imagen de todo el proyecto.
+function better() {
+  const vs = S.P.media.filter(m => m.kind === 'video' && S.P.clips.some(c => c.media === m.id && c.type === 'video')), voz = S.P.media.filter(m => m.kind === 'video' && m.hasAudio && S.P.clips.some(c => c.media === m.id && audible(c))), low = vs.filter(m => Math.min(m.w, m.h) < 1080), on = voz.length && voz.every(m => S.P.clips.every(c => c.media !== m.id || c.voz || !audible(c)));
+  return [h('h3', {}, 'Mejorar la voz'), h('p', {}, 'Quita ruido de fondo, iguala el volumen y da claridad.'), h('button', { className: 'wide', id: 'vozall', disabled: !voz.length, onclick: () => A.voiceJob(voz, !on, voz[0].voz || 'natural') }, on ? 'Volver al sonido original' : 'Mejorar la voz de los videos'),
+    h('h3', {}, 'Mejorar la imagen'), h('p', {}, !vs.length ? 'Añade primero un video.' : low.length ? 'Sube a Full HD los videos de menor calidad.' : 'Tus videos ya están en Full HD. Con «Nitidez», en Ajustes, puedes afinarlos.'), ...low.map(m => h('button', { className: 'wide', style: 'margin-bottom:6px', onclick: () => A.hdDialog(m) }, `${m.name}, ${Math.min(m.w, m.h)}p`))];
 }
 // Tramos de video que ocupan las muletillas elegidas.
 function fillers() {
