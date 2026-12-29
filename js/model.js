@@ -27,6 +27,25 @@ export const onTrack = id => S.P.clips.filter(c => c.track === id).sort((a, b) =
 export const kindFor = c => (c.type === 'image' ? 'video' : c.type);
 export const srcTime = (c, t) => c.in + (t - c.start) * c.speed;
 
+// Movimiento animado: c.kf guarda posiciones en el tiempo del archivo, así sirven igual tras cortar, recortar o cambiar la velocidad.
+const POSE = ['x', 'y', 'scale', 'rot', 'op'];
+export function posed(c, t) {
+  const l = c.kf; if (!l?.length) return c; const q = srcTime(c, t); let i = l.findIndex(k => k.t > q); if (i < 0) i = l.length;
+  const a = l[Math.max(0, i - 1)], b = l[Math.min(l.length - 1, i)], p = b.t > a.t ? Math.max(0, Math.min(1, (q - a.t) / (b.t - a.t))) : 0, e = p * p * (3 - 2 * p), o = { ...c };
+  for (const k of POSE) { const u = a[k] ?? 1, v = b[k] ?? 1; o[k] = u + (v - u) * e; } return o;
+}
+const pick = c => Object.fromEntries(POSE.map(k => [k, c[k] ?? 1]));
+export function keyAt(c, t) {
+  t = Math.max(c.start, Math.min(end(c), t)); c.kf ||= []; const q = srcTime(c, t), old = c.kf.find(k => Math.abs(k.t - q) < .06 * c.speed); if (old) return old;
+  const k = { t: q, ...pick(posed(c, t)) }; c.kf.push(k); c.kf.sort((a, b) => a.t - b.t); return k;
+}
+// Acerca hacia un punto de la pantalla, se queda ahí y vuelve.
+export function zoomTo(c, t, px, py, by, hold) {
+  t = Math.max(c.start, Math.min(end(c) - .3, t)); const p = pick(posed(c, t)), k = p.scale * by, T = Math.min(end(c), t + hold), d = Math.min(.5, (T - t) / 3), lim = Math.max(0, (k - 1) / 2), cl = v => Math.max(-lim, Math.min(lim, v));
+  const z = { ...p, scale: k, x: cl(-(px - .5 - p.x) / p.scale * k), y: cl(-(py - .5 - p.y) / p.scale * k) }, back = pick(posed(c, T)), s = u => srcTime(c, u);
+  c.kf = (c.kf || []).filter(q => q.t < s(t) - .01 || q.t > s(T) + .01); c.kf.push({ t: s(t), ...p }, { t: s(t + d), ...z }, { t: s(T - d), ...z }); if (T < end(c) - .05) c.kf.push({ t: s(T), ...back }); c.kf.sort((a, b) => a.t - b.t);
+}
+
 // La marca de la iglesia (entrada, logo y cierre) sigue al contenido: se llama antes de guardar cada cambio.
 // P.mshift es lo que la entrada desplaza al resto; si se borra o cambia de duración, todo se recoloca.
 const LAP = .4;
@@ -95,7 +114,7 @@ export function splitClip(c, t) {
   if (left < EPS || c.dur - left < EPS) return null;
   const r = structuredClone(c);
   r.id = uid('k'); r.start = t; r.dur = c.dur - left; r.fadeIn = 0; r.trans = null;
-  if (c.media) r.in = c.in + left * c.speed;
+  if (c.media || c.kf) r.in = c.in + left * c.speed;
   if (c.type === 'cap') {
     r.words = c.words.filter(w => w.t + w.d / 2 >= left).map(w => ({ ...w, t: w.t - left }));
     c.words = c.words.filter(w => w.t + w.d / 2 < left);
@@ -158,7 +177,8 @@ export function setCapText(c, text) {
     return m ? { w: m[1] + m[2], k: 1 } : { w };
   });
   if (!list.length) { S.P.clips = S.P.clips.filter(k => k !== c); return; }
-  c.words = retime(c.words, list, c.dur);
+  const emo = new Map(c.words.filter(w => w.e).map(w => [plain(w.w) + w.t.toFixed(2), w.e]));
+  c.words = retime(c.words, list, c.dur); for (const w of c.words) { const e = emo.get(plain(w.w) + w.t.toFixed(2)); if (e) w.e = e; }
 }
 // Las palabras que no cambian conservan su tiempo; las nuevas ocupan el hueco de las que sustituyen.
 const plain = w => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');

@@ -5,6 +5,8 @@ import { $, h, icon, toast, dialog, closeDlg, slider, check, select } from './ut
 import { CAPS, TITLES, FILTERS, FONTS, drawCap, drawTitle, capStyle } from './engine.js';
 import { TRANS } from './transitions.js';
 import { listen, audible, vozOk } from './media.js';
+import { addEmojis, hasEmojis, clearEmojis, PICKS } from './emojis.js';
+import { retry } from './fondo.js';
 import { CARDS } from './cards.js';
 import { churchPanel, cardOptions } from './iglesia.js';
 import { silences, transcribe, stop } from './speech.js';
@@ -73,6 +75,8 @@ const PAN = {
       select('Letra', cp.font || '', fonts, v => { cp.font = v || null; commit(); }),
       h('div', { className: 'row' }, h('label', { className: 'chk' }, 'Texto', h('input', { type: 'color', value: sty.color, oninput: e => { cp.color = e.target.value; live(); }, onchange: done })), h('label', { className: 'chk' }, 'Resalte', h('input', { type: 'color', value: sty.active, oninput: e => { cp.active = e.target.value; live(); }, onchange: done }))),
       check('Mayúsculas', sty.upper, v => { cp.upper = v ? 1 : 0; commit(); }));
+    if (list.length) out.push(h('h3', {}, 'Emojis'), h('p', {}, 'Pone un emoji sobre las palabras que lo piden, como «amor» o «oración». En Transcripción puedes cambiarlos palabra por palabra.'),
+      h('div', { className: 'row' }, h('button', { id: 'emogo', onclick: () => { const n = addEmojis(); commit(); toast(n ? `Puse ${n} ${n === 1 ? 'emoji' : 'emojis'}` : 'No encontré más palabras con emoji'); } }, 'Poner emojis'), hasEmojis() ? h('button', { id: 'emono', onclick: () => { clearEmojis(); commit(); } }, 'Quitarlos') : null));
     if (list.length) {
       out.push(h('h3', {}, 'Archivo'), h('div', { className: 'row', style: 'margin-top:12px' }, h('button', { onclick: () => A.save(new Blob([Mo.toSRT()], { type: 'text/plain' }), 'srt.txt') }, 'Guardar SRT'), h('button', { onclick: () => { S.P.clips = S.P.clips.filter(c => c.type !== 'cap'); commit(); } }, 'Borrar todos')));
     }
@@ -103,6 +107,7 @@ const PAN = {
       h('h3', {}, 'Reencuadre'), ...(st.rf ? [h('p', { id: 'rft' }, 'Buscando caras…'), h('div', { className: 'bar' }, h('i', { id: 'rfb', style: `width:${st.rf.p * 100}%` })), h('button', { className: 'wide', onclick: () => st.rf.ctl.abort() }, 'Cancelar')]
         : [h('p', {}, `Busca las caras y coloca el recuadro solo para el formato ${S.P.ratio}. Si hay dos personas separadas, las pone en dos paneles.`), h('button', { className: 'wide', id: 'autorf', disabled: !vid, onclick: reframeAll }, 'Encuadrar todo el video'), h('button', { className: 'wide', style: 'margin-top:8px', disabled: !vid, onclick: () => A.crop() }, 'Elegir el recuadro a mano')]),
       ...better(),
+      h('h3', {}, 'Música de fondo'), ...(() => { const mu = S.P.clips.filter(c => c.type === 'audio' && Mo.mediaOf(c)?.kind === 'audio'), voz = S.P.clips.some(c => !mu.includes(c) && audible(c)), on = mu.length && mu.every(c => c.duck); return [h('p', {}, !mu.length ? 'Añade un archivo de música y podré bajarla sola cuando alguien habla.' : on ? 'La música baja cuando alguien habla y vuelve en las pausas.' : 'Baja la música cuando alguien habla y la sube en las pausas.'), h('button', { className: 'wide', id: 'duck', disabled: !mu.length || !voz, onclick: () => { for (const c of mu) c.duck = on ? 0 : .75; commit(); toast(on ? 'La música vuelve a sonar igual todo el tiempo' : 'Listo. Dale a reproducir para oírlo.'); } }, on ? 'Dejar la música pareja' : 'Bajar la música con la voz')]; })(),
       h('h3', {}, 'Quitar silencios'),
       slider('Pausa mínima', () => st.min, v => { st.min = v; }, { min: .25, max: 2, step: .05, f: v => v.toFixed(2) + ' s', done: () => { st.sil = null; panel('magia'); } })];
     if (st.sil) { const s = st.sil.reduce((a, [x, y]) => a + y - x, 0); out.push(h('p', {}, st.sil.length ? `Encontré ${st.sil.length} pausas. El video quedará ${s.toFixed(1)} segundos más corto.` : 'No hay pausas de esa duración.'), st.sil.length ? h('button', { className: 'go wide', onclick: () => { for (const [a, b] of [...st.sil].reverse()) Mo.cutRange(a, b); toast(`Quité ${st.sil.length} pausas`); st.sil = null; commit(); } }, 'Quitar pausas') : null); }
@@ -165,7 +170,12 @@ function wordBar() {
     : h('p', {}, `${n} palabras, ${(all.at(-1).t + all.at(-1).w.d - all[0].t).toFixed(1)} segundos`),
   h('div', { className: 'row' }, h('button', { id: 'wcut', title: 'Quita este trozo del video y del audio', onclick: () => dropWords(true) }, 'Cortar del video'), h('button', { id: 'wdel', title: 'Solo quita el texto', onclick: () => dropWords(false) }, 'Borrar texto'),
     h('button', { 'aria-pressed': hot, title: 'Resaltar', className: 'star', onclick: () => { for (const o of all) o.w.k = hot ? 0 : 1; commit(); } }, icon('star')),
+    n === 1 ? h('button', { id: 'wemo', title: flat[a].w.e ? 'Cambiar el emoji' : 'Poner un emoji', onclick: () => emojiPick(flat[a].w) }, flat[a].w.e || 'Emoji') : null,
     h('button', { id: 'wmore', 'aria-pressed': st.more, title: 'Toca después otra palabra para seleccionar hasta ella', onclick: () => { st.more = !st.more; $('wmore').setAttribute('aria-pressed', st.more); } }, 'Hasta…'))];
+}
+function emojiPick(w) {
+  const put = v => { if (v) w.e = v; else delete w.e; closeDlg(); commit(); }, i = h('input', { id: 'emoin', value: w.e || '', placeholder: 'Otro emoji', 'aria-label': 'Otro emoji', maxLength: 12, onkeydown: e => { if (e.key === 'Enter') put(i.value.trim()); } });
+  dialog(h('h2', {}, `Emoji para «${w.w}»`), h('div', { id: 'emos' }, PICKS.map(e => h('button', { 'aria-pressed': w.e === e, onclick: () => put(e) }, e))), h('div', { className: 'row' }, i, h('button', { onclick: () => put(i.value.trim()) }, 'Usar')), h('div', { className: 'row', style: 'margin-top:10px' }, h('button', { onclick: closeDlg }, 'Cancelar'), w.e ? h('button', { onclick: () => put('') }, 'Quitar emoji') : null));
 }
 function transcript(list) {
   flat = list.flatMap(c => c.words.map(w => ({ c, w, t: c.start + w.t }))); lit = -1; if (Math.max(st.a, st.b) >= flat.length) st.a = st.b = -1;
@@ -173,7 +183,7 @@ function transcript(list) {
   flat.forEach((o, i) => {
     const pv = flat[i - 1];
     if (!p || o.t - pv.t - pv.w.d > 1.2 || (n > 28 && /[.?!…]$/.test(pv.w.w)) || n > 70) { p = h('div', { className: 'para' }, h('time', {}, fmt(o.t))); box.append(p); n = 0; }
-    const e = h('span', { className: (o.w.k ? 'hot' : '') + (a >= 0 && i >= a && i <= b ? ' pick' : '') }, o.w.w); e.dataset.i = i; spans.push(e); p.append(e, ' '); n++;
+    const e = h('span', { className: (o.w.k ? 'hot' : '') + (a >= 0 && i >= a && i <= b ? ' pick' : '') }, o.w.w + (o.w.e ? ' ' + o.w.e : '')); e.dataset.i = i; spans.push(e); p.append(e, ' '); n++;
   });
   const at = e => { const q = document.elementFromPoint(e.clientX, e.clientY)?.closest('#trans span'); return q ? +q.dataset.i : -1; };
   box.onclick = e => { const i = at(e); if (i < 0 || box.drag) { box.drag = false; return; } pickWord(i, e.shiftKey || st.more); if (st.a === st.b) seekWord(i); };
@@ -200,12 +210,31 @@ function wordList(c) {
 function cut(c, i) { c.words.splice(i, 1); if (c.words.length) commit(); else drop(c); }
 export function editCap() { if (Mo.selClip()?.type !== 'cap') return; if (innerWidth <= 1080) A.tab('clip'); setTimeout(() => { $('w-0')?.focus(); }); }
 
+// ---- Movimiento animado y fondo ----
+const inside = c => (S.t >= c.start && S.t < end(c));
+function motion(c) {
+  const l = c.kf || [], at = k => c.start + (k.t - c.in) / c.speed, go = t => A.seek(Math.max(c.start, Math.min(end(c) - .001, t)));
+  const zoom = by => { if (!inside(c)) go(c.start); toast('Toca en el video el punto que quieres acercar', 5000); A.pick((x, y) => { Mo.zoomTo(c, S.t, x, y, by, 3.5); S.sel = c.id; commit(); const t = S.t; A.play(); setTimeout(() => { if (S.playing && S.t >= t) A.pause(); }, 4200); toast('Zoom puesto. En la línea de tiempo lo ves como puntos.', 4000); }); };
+  return [h('h3', {}, 'Movimiento animado'), h('p', {}, l.length ? 'Mueve el cursor y cambia tamaño o posición: se guarda en ese momento y Tijera hace el recorrido.' : 'Acerca un punto del video, o guarda varias posiciones y Tijera hace el recorrido entre ellas.'),
+    c.type !== 'text' ? h('div', { className: 'row' }, h('button', { id: 'kz1', onclick: () => zoom(1.3) }, 'Zoom suave'), h('button', { id: 'kz2', onclick: () => zoom(1.8) }, 'Zoom fuerte')) : '',
+    h('button', { className: 'wide', id: 'kfadd', onclick: () => { if (!inside(c)) go(c.start); Mo.keyAt(c, S.t); commit(); toast(c.kf.length > 1 ? 'Posición guardada' : 'Guardada. Mueve el cursor y cambia el tamaño o la posición.', 4000); } }, 'Guardar posición aquí'),
+    l.length ? h('div', { id: 'kfs' }, l.filter(k => at(k) > c.start - .02 && at(k) < end(c) + .02).map((k, i) => h('div', { className: 'kfr' }, h('button', { onclick: () => { go(at(k)); props(); } }, `${i + 1}. ${fmt(at(k), 1)}`), h('span', {}, `${Math.round((k.scale ?? 1) * 100)}%`), h('button', { title: 'Borrar esta posición', onclick: () => { c.kf = c.kf.filter(q => q !== k); if (!c.kf.length) c.kf = null; commit(); } }, icon('x'))))) : '',
+    l.length ? h('button', { className: 'wide', id: 'kfoff', onclick: () => { c.kf = null; commit(); } }, 'Quitar el movimiento') : ''];
+}
+function backdrop(c) {
+  const o = c.fondo, imgs = S.P.media.filter(m => m.kind === 'image' && !m.marca), put = v => { c.fondo = v; retry(c.id); commit(); };
+  const file = h('input', { type: 'file', accept: 'image/*', id: 'fbgf', hidden: true, onchange: async e => { const f = e.target.files[0]; if (!f) return; try { const m = await A.adopt(f); put({ t: 'imagen', media: m.id }); } catch (x) { toast(x.message, 5000); } } });
+  return [h('h3', {}, 'Fondo'), select('Detrás de la persona', o?.t || '', { '': 'El original', borroso: 'Borroso', color: 'Un color', imagen: 'Una imagen', nada: 'Quitar el fondo' }, v => { if (v === 'imagen' && !imgs.length) { file.click(); return props(); } put(v ? { t: v, color: o?.color || '#16233f', media: o?.media || imgs[0]?.id } : null); }),
+    o?.t === 'color' ? h('label', { className: 'chk' }, 'Color', h('input', { type: 'color', value: o.color, oninput: e => { o.color = e.target.value; live(); }, onchange: done })) : '',
+    o?.t === 'imagen' && imgs.length ? select('Imagen', o.media, Object.fromEntries(imgs.map(m => [m.id, m.name])), v => put({ ...o, media: v })) : '', o?.t === 'imagen' ? h('button', { className: 'wide', onclick: () => file.click() }, 'Elegir otra imagen') : '', file,
+    o ? h('p', {}, (o.t === 'nada' ? 'Se ve lo que haya en las pistas de abajo. ' : '') + 'Funciona con personas. El pelo y los bordes finos pueden quedar menos limpios. Exportar tarda más.') : ''];
+}
 // ---- Ajustes del elemento seleccionado ----
 export function props() {
   if (hold.props) return;
   const p = $('props'), c = Mo.selClip(), o = { live, done }, y = p.scrollTop, same = p.dataset.c === (c?.id || ''); p.dataset.c = c?.id || '';
   if (!c) { p.replaceChildren(h('h2', {}, 'Ajustes'), h('p', {}, 'Selecciona un clip para cambiar su tamaño, velocidad, volumen o color.'), h('label', { className: 'chk' }, 'Color de fondo', h('input', { type: 'color', value: S.P.bg, oninput: e => { S.P.bg = e.target.value; live(); }, onchange: done }))); return; }
-  const m = c.media && Mo.mediaOf(c), k = [], set = (key, r = 1) => v => { c[key] = v; };
+  const m = c.media && Mo.mediaOf(c), k = [], set = (key, r = 1) => v => { c[key] = v; }, P = () => Mo.posed(c, S.t), pset = key => v => { (c.kf?.length ? Mo.keyAt(c, S.t) : c)[key] = v; };
   k.push(h('h2', {}, c.type === 'cap' ? 'Subtítulo' : c.type === 'text' ? 'Texto' : m?.name || 'Clip'));
   if (c.type === 'cap') k.push(h('p', {}, 'Escribe encima para cambiar una palabra o bórrala con la equis.'), wordList(c), h('button', { className: 'wide', style: 'margin-top:12px', onclick: () => { st.view = 'texto'; A.tab('subs'); } }, 'Ver la transcripción'), h('button', { className: 'wide', onclick: () => drop(c) }, 'Borrar esta frase'));
   if (c.type === 'text' && CARDS[c.preset]) k.push(h('textarea', { id: 'ttl', value: c.text, rows: CARDS[c.preset].kind === 'verso' ? 6 : 2, 'aria-label': 'Texto', oninput: e => { c.text = e.target.value; live(); A.timeline(); }, onchange: done }),
@@ -217,10 +246,11 @@ export function props() {
     h('div', { style: 'height:10px' }), select('Estilo', c.preset, Object.fromEntries(Object.entries(TITLES).map(([a, b]) => [a, b.n])), v => { c.preset = v; c.color = c.font = null; commit(); }), select('Letra', c.font || '', fonts, v => { c.font = v || null; commit(); }),
     select('Animación', c.anim, { pop: 'Rebote', subir: 'Subir', fundido: 'Fundido', escribir: 'Máquina de escribir', ninguna: 'Ninguna' }, v => { c.anim = v; commit(); A.seek(c.start); A.play(); }),
     h('label', { className: 'chk' }, 'Color', h('input', { type: 'color', value: c.color || TITLES[c.preset].color, oninput: e => { c.color = e.target.value; live(); }, onchange: done })),
-    slider('Tamaño', () => c.scale, set('scale'), { min: .3, max: 4, ...o }), slider('Rotación', () => c.rot, set('rot'), { min: -180, max: 180, step: 1, f: v => v + '°', ...o }));
+    slider('Tamaño', () => P().scale, pset('scale'), { min: .3, max: 4, ...o }), slider('Rotación', () => P().rot, pset('rot'), { min: -180, max: 180, step: 1, f: v => Math.round(v) + '°', ...o }), ...motion(c));
   if (m && m.kind !== 'image') {
     k.push(h('h3', {}, 'Tiempo y sonido'), ((e0) => slider('Velocidad', () => Math.log2(c.speed), v => { const s = Math.round(2 ** v * 20) / 20; c.dur = c.dur * c.speed / s; c.speed = s; }, { min: -2, max: 2, step: .05, f: v => (Math.round(2 ** v * 20) / 20).toFixed(2) + '×', live: () => { live(); A.timeline(); }, done: () => A.speed(c, e0) }))(end(c)));
     if (m.hasAudio && !c.silent) k.push(slider('Volumen', () => c.vol, set('vol'), { max: 2, live, done }));
+    if (c.type === 'audio') k.push(check('Bajar cuando alguien habla', c.duck, v => { c.duck = v ? .75 : 0; commit(); }), c.duck ? slider('Cuánto baja', () => c.duck, set('duck'), { min: .2, max: 1, live, done }) : '');
     if (m.hasAudio && !c.silent) k.push(check('Mejorar la voz', c.voz, v => A.voiceJob([m], v, m.voz || 'natural')), c.voz ? select('Limpieza', m.voz || 'natural', { natural: 'Natural', fuerte: 'Fuerte' }, v => A.voiceJob([m], true, v)) : '', c.voz && !vozOk(c) ? h('div', {}, h('p', {}, 'Alargaste el clip: suena el original hasta que mejores la parte nueva.'), h('button', { className: 'wide', id: 'vozmas', style: 'margin-bottom:10px', onclick: () => A.voiceJob([m], true, m.voz || 'natural') }, 'Mejorar lo que falta')) : '');
     if (c.type === 'video' && m.hasAudio) k.push(c.silent ? h('button', { className: 'wide', onclick: () => { c.silent = false; commit(); } }, 'Recuperar el audio del video') : h('button', { className: 'wide', onclick: () => A.detach(c) }, icon('audio'), ' Separar el audio'));
   }
@@ -230,8 +260,8 @@ export function props() {
   if (c.type === 'video' || c.type === 'image') k.push(h('button', { className: 'wide', id: 'autolight', style: 'margin-bottom:10px', onclick: () => A.autoLight(c) }, 'Luz y color automáticos'), slider('Nitidez', () => c.nit || 0, set('nit'), o));
   if (c.type === 'video' || c.type === 'image') k.push(h('h3', {}, 'Encuadre'), h('button', { className: 'wide', id: 'pcrop', style: 'margin-bottom:10px', onclick: () => A.crop(c) }, icon('crop'), ' Elegir el recuadro'),
     select('Ajuste', c.fit, { cover: 'Llenar', contain: 'Completo', blur: 'Fondo borroso' }, v => { c.fit = v; commit(); }), select('Movimiento', c.motion, { none: 'Ninguno', acercar: 'Acercar', alejar: 'Alejar', izquierda: 'A la izquierda', derecha: 'A la derecha', pulso: 'Pulso' }, v => { c.motion = v; commit(); }),
-    slider('Tamaño', () => c.scale, set('scale'), { min: .1, max: 4, ...o }), slider('Rotación', () => c.rot, set('rot'), { min: -180, max: 180, step: 1, f: v => v + '°', ...o }), slider('Opacidad', () => c.op, set('op'), o), slider('Esquinas', () => c.rad, set('rad'), o), check('Voltear', c.flip, v => { c.flip = v; commit(); }),
-    h('button', { className: 'wide', onclick: () => { Object.assign(c, { scale: 1, x: 0, y: 0, rot: 0 }); commit(); } }, 'Volver al centro'),
+    slider('Tamaño', () => P().scale, pset('scale'), { min: .1, max: 4, ...o }), slider('Rotación', () => P().rot, pset('rot'), { min: -180, max: 180, step: 1, f: v => Math.round(v) + '°', ...o }), slider('Opacidad', () => P().op, pset('op'), o), slider('Esquinas', () => c.rad, set('rad'), o), check('Voltear', c.flip, v => { c.flip = v; commit(); }),
+    h('button', { className: 'wide', onclick: () => { Object.assign(c, { scale: 1, x: 0, y: 0, rot: 0, kf: null }); commit(); } }, 'Volver al centro'), ...motion(c), ...backdrop(c),
     c.track === Mo.mainTrack().id && Mo.onTrack(c.track).length > 1 ? h('button', { className: 'wide', style: 'margin-top:8px', onclick: () => A.pip(c) }, 'Poner encima, en pequeño') : '',
     h('h3', {}, 'Filtro'), h('div', { className: 'grid' }, Object.entries(FILTERS).map(([n, f]) => h('button', { 'aria-pressed': JSON.stringify(f) === JSON.stringify(c.fx), style: 'font-size:13px;padding:6px 4px' + (JSON.stringify(f) === JSON.stringify(c.fx) ? ';box-shadow:inset 0 0 0 2px var(--hot)' : ''), onclick: () => { c.fx = { ...f }; commit(); } }, n))), h('div', { style: 'height:10px' }),
     ...[['Brillo', 'b', .5], ['Sombras', 'g', 1, 0], ['Contraste', 'c', .8], ['Saturación', 's', 1], ['Temperatura', 't', 1], ['Viñeta', 'v', 1, 0], ['Desvaído', 'f', 1, 0]].map(([n, q, mx, mn]) => slider(n, () => c.fx[q] || 0, v => { c.fx[q] = v; }, { min: mn ?? -mx, max: mx, ...o })),

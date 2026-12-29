@@ -2,10 +2,10 @@
  "wasmSize": 14264838,
  "files": {
   "tokenizer.json": {
-   "size": 2480466,
-   "gz": false,
+   "size": 631524,
+   "gz": true,
    "parts": [
-    "tokenizer.json"
+    "tokenizer.bin"
    ]
   },
   "tokenizer_config.json": {

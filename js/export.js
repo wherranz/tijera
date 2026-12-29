@@ -2,6 +2,7 @@
 import { Output, Mp4OutputFormat, WebMOutputFormat, BufferTarget, CanvasSource, AudioBufferSource, VideoSampleSink, canEncodeVideo, canEncodeAudio } from 'mediabunny';
 import { S, M, RATIOS, total, mediaOf, srcTime } from './model.js';
 import { plan, visuals, render } from './engine.js';
+import { cutFrame, cutDone } from './fondo.js';
 import { settled, mix, audible } from './media.js';
 
 export async function codecs(w, h, bitrate) {
@@ -61,6 +62,7 @@ export async function exportVideo({ res, fps, quality, onprog, signal }) {
         if (!src.has(c)) src.set(c, frames(c, need.get(c)));
         cur.set(c, await src.get(c).next());
       }
+      for (const c of vis) if (c.fondo && cur.get(c)) cur.set(c, await cutFrame(c, cur.get(c), t));
       for (const [c, f] of src) if (!vis.includes(c)) { f.close(); src.delete(c); }
       render(x, W, H, t, c => cur.get(c), ops);
       while (au && at <= t) { const { value: v, done } = await au.next(); if (done) break; const b = new AudioBuffer({ length: v.L.length, numberOfChannels: 2, sampleRate: 48000 }); b.copyToChannel(v.L, 0); b.copyToChannel(v.R, 1); await snd.add(b); at = v.t + 1; }
@@ -70,5 +72,5 @@ export async function exportVideo({ res, fps, quality, onprog, signal }) {
     await out.finalize(); onprog(1, cv);
     return { blob: new Blob([out.target.buffer], { type: 'video/' + cd.ext }), ext: cd.ext, W, H, dur };
   } catch (e) { await out.cancel().catch(() => {}); throw e; }
-  finally { for (const f of src.values()) f.close(); }
+  finally { for (const f of src.values()) f.close(); cutDone(); }
 }

@@ -1,4 +1,5 @@
 // Importar archivos, reproducir en vivo y mezclar el audio para exportar o transcribir.
+import { cutLive } from './fondo.js';
 import { Input, ALL_FORMATS, BlobSource, AudioBufferSink, CanvasSink } from 'mediabunny';
 import { S, M, uid, end, mediaOf, trackOf, srcTime, transWindow } from './model.js';
 import { envelope, plan, visuals } from './engine.js';
@@ -96,11 +97,30 @@ export function span(c) {
   const m = mediaOf(c);
   return { s: Math.max(s, c.start - c.in / c.speed), e: Math.min(e, c.start + (m.dur - c.in) / c.speed), s0: s, e0: e, fi, fo };
 }
+// ---- La música baja cuando alguien habla ----
+// c.duck es cuánto baja (0 a 1). Se considera voz todo lo demás que suena, según el volumen de su onda.
+const talk = new WeakMap();
+function talking(r) {
+  const p = r.peaks; if (!p) return null; const old = talk.get(p); if (old && old.prog === r.prog) return old.a;
+  const H = new Uint32Array(256); let n = 0; for (const v of p) if (v > 1) { H[v]++; n++; } const at = f => { let s = 0; for (let i = 0; i < 256; i++) if ((s += H[i]) >= n * f) return i; return 255; };
+  const hi = at(.95), thr = Math.max(5, Math.min(hi * .4, Math.max(at(.15) * 1.8, hi * .14))), a = Uint8Array.from(p, v => (v > thr ? 1 : 0)); talk.set(p, { a, prog: r.prog }); return a;
+}
+const DR = 20; let curve = null, made = 0;
+export function duckBuild() {
+  made = performance.now(); if (!S.P.clips.some(c => c.duck)) { curve = null; return; }
+  const v = S.P.clips.filter(c => !c.duck && c.vol > .02 && audible(c)), n = Math.ceil(Math.max(0, ...v.map(end)) * DR) + 20, on = new Uint8Array(n);
+  for (const c of v) { const a = M.get(c.media) && talking(M.get(c.media)); if (!a) continue; for (let i = Math.ceil(c.start * DR), z = Math.min(n, end(c) * DR); i < z; i++) { const k = srcTime(c, i / DR) * PPS | 0; if (a[k] || a[k + 1] || a[k + 2]) on[i] = 1; } }
+  // Baja un instante antes de la voz y espera a que la pausa sea de verdad para volver.
+  const w = new Float32Array(n); let gap = -1; for (let i = 0; i < n; i++) if (on[i]) { for (let j = Math.max(0, i - 5, gap >= 0 && i - gap < 20 ? gap : 0); j <= i; j++) w[j] = 1; for (let j = i; j < Math.min(n, i + 9); j++) w[j] = 1; gap = i; }
+  const R = 4; curve = new Float32Array(n); let s = 0; for (let i = -R; i < n; i++) { if (i + R < n) s += w[i + R]; if (i - R - 1 >= 0) s -= w[i - R - 1]; if (i >= 0) curve[i] = s / (R * 2 + 1); }
+}
+export function duckAt(t) { if (!curve) return 0; const p = t * DR, i = Math.floor(p), a = curve[i] || 0, b = curve[i + 1] || 0; return a + (b - a) * (p - i); }
 export function gainAt(c, t, sp) {
   if (t < sp.s || t >= sp.e) return 0;
   let g = c.vol * envelope(c, Math.max(c.start, Math.min(end(c), t)));
   if (sp.fi && t < sp.s0 + sp.fi) g *= Math.sin((t - sp.s0) / sp.fi * Math.PI / 2);
   if (sp.fo && t > sp.e0 - sp.fo) g *= Math.sin(Math.max(0, sp.e0 - t) / sp.fo * Math.PI / 2);
+  if (c.duck) g *= 1 - c.duck * duckAt(t);
   return Math.max(0, g);
 }
 
@@ -135,7 +155,7 @@ function need(c, key, voz) {
   return p;
 }
 export function sync(t, ops) {
-  const vis = new Set(visuals(ops)), keep = new Set();
+  const vis = new Set(visuals(ops)), keep = new Set(); if (performance.now() - made > 400) duckBuild();
   for (const c of S.P.clips) {
     if (!c.media || c.type === 'image' || !M.has(c.media)) continue;
     const m = mediaOf(c), au = audible(c), sp = span(c), near = t > sp.s0 - 2.5 && t < sp.e0 + .3;
@@ -160,6 +180,10 @@ export function sync(t, ops) {
   for (const id of [...pool.keys()]) if (!keep.has(id)) drop(id);
 }
 export function liveSource(c) {
+  const s = rawSource(c); if (!s || !c.fondo) return s; const el = pool.get(c.id)?.el;
+  return cutLive(c, s, c.type === 'image' ? 'im' + c.media : el?.readyState >= 2 ? c.media + el.currentTime : 'th' + c.media + c.in, S.t);
+}
+function rawSource(c) {
   const r = M.get(c.media); if (!r) return null;
   if (c.type === 'image') return r.bmp && { w: r.bmp.width, h: r.bmp.height, draw: (x, a, b, w, h) => x.drawImage(r.bmp, a, b, w, h) };
   const el = pool.get(c.id)?.el;
@@ -207,7 +231,7 @@ export class Reader {                                            // lee un clip 
   async read(n) { const q = this.q || this.f; await q.until(this.p + n); const s = this.p; this.p += n; return { l: i => q.at(0, s + i), r: i => q.at(1, s + i), end: () => q.forget(this.p) }; }
 }
 export async function* mix(dur, rate, only) {
-  await settled();
+  await settled(); duckBuild();
   const cl = S.P.clips.filter(c => audible(c) && M.get(c.media)?.a && (!only || only(c))).map(c => ({ c, sp: span(c), rd: null }));
   const N = rate, tot = Math.ceil(dur * rate);
   for (let p = 0; p < tot; p += N) {

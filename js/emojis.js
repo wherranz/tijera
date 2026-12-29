@@ -1,0 +1,15 @@
+// Emojis en los subtítulos: cada raíz de palabra lleva el suyo. Se guardan en la palabra (w.e), así sobreviven a cortes y cambios.
+import { capClips } from './model.js';
+const LIST = `🙏 ora orar oracion oremos rezar plegaria pedir pidele pidan|❤️ amor ama aman amar amado amada amo amor|🔥 fuego arde ardiendo pasion avivamiento|🕊️ espiritu paz paloma|✝️ cruz jesus cristo cristiano evangelio|👑 rey reino corona señor gloria|📖 biblia palabra escritura versiculo capitulo libro leer|⛪ iglesia templo congregacion|🙌 alabanza alaben alabar adoracion adorar aleluya gracias gratitud bendicion bendecir bendito|✨ milagro milagros gracia maravilla maravilloso|😇 santo santa santidad angel angeles|👨‍👩‍👧 familia hijos hijo hija padre padres madre esposa esposo matrimonio|👶 bebe niño niños niña nacer nacio|💪 fuerza fuerte fuertes fortaleza valiente luchar lucha|😢 llorar lagrimas tristeza triste dolor sufrir sufrimiento|😨 miedo temor temer ansiedad asustado|😊 feliz felices alegria gozo sonreir sonrisa|😡 ira enojo enojado rabia odio|🤔 pregunta preguntas piensa pensar duda dudas|💡 idea ideas clave aprender aprendi descubrir|⚠️ cuidado peligro advertencia error errores|🚫 nunca jamas prohibido|⏰ tiempo hora horas tarde temprano|🌅 mañana amanecer|🌙 noche oscuridad|☀️ sol luz dia|🌊 mar olas agua tormenta barca|⛰️ monte montaña|🌍 mundo tierra planeta naciones|🏠 casa hogar|🛣️ camino caminar|🚪 puerta puertas|🎁 regalo regalos don|💰 dinero plata riqueza deuda|💼 trabajo trabajar negocio empleo|🏆 victoria ganar vencer exito triunfo|🎯 proposito meta objetivo|🌱 crecer semilla sembrar|🍞 pan comida|🍷 vino|🩹 sanar sanidad herida heridas|🏥 enfermo enfermedad hospital medico|💔 traicion divorcio roto rota|🤝 perdon perdonar perdona amigo amigos amistad juntos ayuda ayudar|👀 mira miren ver ojos|👂 escucha escuchen oir|🗣️ habla hablar decir voz|🧠 mente cerebro|🎶 musica cantar canto cancion|⚔️ batalla guerra enemigo|⛓️ cadenas esclavo esclavitud|🗝️ libre libertad|🌈 esperanza promesa promesas|🚀 cambio cambiar comenzar empezar|📱 celular telefono redes|🎉 fiesta celebrar cumpleaños`;
+const plain = w => w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}]/gu, '');
+const MAP = new Map(); for (const l of LIST.split('|')) { const [e, ...w] = l.split(' '); for (const k of w) if (!MAP.has(plain(k))) MAP.set(plain(k), e); }
+export const PICKS = [...new Set(MAP.values()), '👇', '👆', '👉', '✅', '❌', '❗', '❓', '💯', '👏', '⭐', '😂', '😮'];
+export const emojiFor = w => MAP.get(plain(w));
+// Uno cada pocos segundos y sin repetir el anterior, para que acompañen y no estorben.
+export function addEmojis(gap = 3.5) {
+  let last = -99, prev = '', n = 0;
+  for (const c of capClips()) for (const w of c.words) { if (w.e) { last = c.start + w.t; prev = w.e; continue; } const e = emojiFor(w.w), t = c.start + w.t; if (!e || t - last < gap || (e === prev && t - last < 12) || c.words.some(q => q.e)) continue; w.e = e; last = t; prev = e; n++; }
+  return n;
+}
+export const hasEmojis = () => capClips().some(c => c.words.some(w => w.e));
+export const clearEmojis = () => { for (const c of capClips()) for (const w of c.words) delete w.e; };

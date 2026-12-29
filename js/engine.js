@@ -1,5 +1,5 @@
 // Compositor: dibuja un instante del proyecto. Lo usan igual la vista previa y la exportación.
-import { S, end, srcTime, transWindow, onTrack } from './model.js';
+import { S, end, srcTime, posed, transWindow, onTrack } from './model.js';
 import { TRANS } from './transitions.js';
 import { CARDS, drawCard } from './cards.js';
 import { panes, cropAt } from './layout.js';
@@ -115,7 +115,7 @@ function pane(x, s, X, Y, w, h, q, fx) {
   x.restore();
 }
 export function drawClip(x, W, H, c, t, get) {
-  const s = get(c); if (!s || !s.w) return;
+  const s = get(c); if (!s || !s.w) return; c = posed(c, t);
   const p = clamp((t - c.start) / c.dur, 0, 1), sm = p * p * (3 - 2 * p);
   let k = c.scale, mx = 0, my = 0;
   if (c.motion === 'acercar') k *= 1 + .22 * sm;
@@ -189,6 +189,9 @@ export function drawCap(x, W, H, c, t, cp) {
       X += o.m + gap;
     }
   });
+  // El emoji de la frase aparece con su palabra, encima del texto (o debajo si no cabe).
+  let em = null; for (const w of c.words) if (w.e && now >= w.t - .02) em = w;
+  if (em) { const z = px * 1.75, u = clamp((now - em.t) / .22, 0, 1), s = 1 + 2.7 * (u - 1) ** 3 + 1.7 * (u - 1) ** 2, up = cy - bh / 2 - z * 1.1 > 0; x.font = `${z}px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif`; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillStyle = '#fff'; x.translate(0, up ? -bh / 2 - z * .55 : bh / 2 + z * .6); x.scale(Math.max(.01, s), Math.max(.01, s)); x.fillText(em.e, 0, 0); }
   x.restore();
   boxes[c.id] = { cx: .5 + cp.x, cy: .5 + cp.y, w: (bw + px * .6) / W, h: (bh + px * .3) / H, rot: 0 };
 }
@@ -226,7 +229,7 @@ export function render(x, W, H, t, get, ops = plan(t)) {
       drawClip(b, W, H, o.b, t, get);
       x.save(); (TRANS[o.type] || TRANS.fundido)[1](x, a.canvas, b.canvas, clamp(o.p, 0, 1), W, H); x.restore();
     } else if (o.op === 'cap') drawCap(x, W, H, o.c, t, S.P.caps);
-    else if (o.op === 'text') drawTitle(x, W, H, o.c, t);
+    else if (o.op === 'text') drawTitle(x, W, H, posed(o.c, t), t);
     else drawClip(x, W, H, o.c, t, get);
   }
 }

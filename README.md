@@ -68,3 +68,10 @@ Todo funciona en el navegador, sin cuentas ni servicios externos, en las version
 
 - `js/clips.js` busca fragmentos con `js/moments.js`, deja editar su título y sus límites, y los exporta en serie o los guarda como proyectos. Trabaja sobre una copia del proyecto (`S.lock` evita que se guarde a medias). `js/zip.js` los junta en un ZIP.
 - `startOpts()` y `outInfo()` en `js/export.js` eligen resolución, fotogramas y bitrate según el video de origen, para no exportar por debajo de su calidad.
+
+## Edición fina
+
+- **Movimiento animado**: `c.kf` guarda posiciones en el tiempo del archivo; `posed()` en `js/model.js` calcula la de cada momento.
+- **Música**: `c.duck` es cuánto baja. `duckBuild()` en `js/media.js` saca de la onda de los demás clips cuándo se habla; la vista previa y la exportación usan la misma curva.
+- **Emojis**: se guardan en la palabra (`w.e`), en `js/emojis.js`. Los dibuja la tipografía de emojis de cada sistema.
+- **Fondo**: `js/fondo.js` recorta personas con PP-HumanSeg (Apache-2.0, [opencv_zoo](https://github.com/opencv/opencv_zoo)). `models/persona.bin` se prepara con `pack-persona.py`, que redondea los pesos a 7 bits para que ocupe menos.

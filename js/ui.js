@@ -10,6 +10,7 @@ import { demo } from './demo.js';
 import * as Pr from './projects.js';
 import { isBackup } from './backup.js';
 import { voiceJob, hdDialog, hdBack, autoLight, setEnhanceActions } from './enhance.js';
+import { setFondo } from './fondo.js';
 import { setClips } from './clips.js';
 import { setChurch, loadMarca, auto, reratio } from './iglesia.js';
 import { newLay, panes, cropAt, setCrop } from './layout.js';
@@ -48,7 +49,7 @@ const A = {
   fit() { const T = Math.max(4, total()); zoom = Math.max(.5, Math.min(400, (sc.clientWidth - left - 40) / T)); $('zoom').value = Math.log2(zoom); sc.scrollLeft = 0; timeline(); },
 };
 A.crop = c => cropDialog(c?.id ? c : undefined);
-setClips(A, () => { if (tab === 'magia') Pa.panel('magia'); }); setChurch(A, () => { if (tab === 'iglesia') Pa.panel('iglesia'); }); Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A); setEnhanceActions(A); Object.assign(A, { voiceReady: Pa.voiceReady, tidy, voiceJob, hdDialog, hdBack, autoLight });
+setFondo(draw, t => toast(t, 7000)); setClips(A, () => { if (tab === 'magia') Pa.panel('magia'); }); setChurch(A, () => { if (tab === 'iglesia') Pa.panel('iglesia'); }); Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A); setEnhanceActions(A); Object.assign(A, { voiceReady: Pa.voiceReady, tidy, voiceJob, hdDialog, hdBack, autoLight });
 // Cambia el proyecto abierto. Lo que estuviera a medias en el anterior se detiene.
 function swap(P, id, files) {
   if (sv) Pr.save().catch(() => {});                      // el último cambio del anterior, aunque llegue justo ahora
@@ -110,7 +111,7 @@ function trimTo(side) {
 function trim(c, side, t) {
   const m = c.media && Mo.mediaOf(c), inf = !m || m.kind === 'image';
   const ne = Mo.onTrack(c.track).filter(k => k !== c), pe = Math.max(0, ...ne.filter(k => end(k) <= c.start + .02).map(end)), nx = Math.min(Infinity, ...ne.filter(k => k.start >= end(c) - .02).map(k => k.start));
-  if (side === 'l') { t = Math.max(t, pe, inf ? 0 : c.start - c.in / c.speed); t = Math.min(t, end(c) - .1); const d = t - c.start; if (!inf) c.in = Math.max(0, c.in + d * c.speed); if (c.words) c.words.forEach(w => { w.t -= d; }); c.start = t; c.dur -= d; }
+  if (side === 'l') { t = Math.max(t, pe, inf ? 0 : c.start - c.in / c.speed); t = Math.min(t, end(c) - .1); const d = t - c.start; if (!inf) c.in = Math.max(0, c.in + d * c.speed); else if (c.kf) c.in += d * c.speed; if (c.words) c.words.forEach(w => { w.t -= d; }); c.start = t; c.dur -= d; }
   else { t = Math.min(t, nx, inf ? Infinity : c.start + (m.dur - c.in) / c.speed); c.dur = Math.max(.1, t - c.start); }
 }
 function dup() { const c = Mo.selClip(); if (!c) return toast('Selecciona un clip'); const n = structuredClone(c); n.id = Mo.uid('k'); n.trans = null; Mo.place(n, c.track, end(c)); S.P.clips.push(n); S.sel = n.id; commit(); }
@@ -126,28 +127,31 @@ function overlay() {
   Object.assign(e.style, { left: X + (b.cx - b.w / 2) * W + 'px', top: Y + (b.cy - b.h / 2) * H + 'px', width: b.w * W + 'px', height: b.h * H + 'px', transform: `rotate(${b.rot}deg)` });
 }
 player.onframe = draw; player.onbad = t => toast(t, 9000);
-const pos = c => (c.type === 'cap' ? S.P.caps : c);
+const pos = c => (c.type === 'cap' ? S.P.caps : Mo.posed(c, S.t)), into = c => (c.type === 'cap' ? S.P.caps : c.kf?.length ? Mo.keyAt(c, S.t) : c);
+// Espera a que se toque un punto del video.
+let picking = null; A.pick = fn => { A.pause(); picking = fn; document.body.classList.toggle('picking', !!fn); };
 $('frame').onpointerdown = e => {
   const r = view.getBoundingClientRect(), W = r.width, H = r.height, corner = e.target.parentElement?.id === 'box';
+  if (picking) { const f = picking; A.pick(null); return f(Math.max(0, Math.min(1, (e.clientX - r.left) / W)), Math.max(0, Math.min(1, (e.clientY - r.top) / H))); }
   let c = Mo.selClip();
   if (!corner) {
     const px = (e.clientX - r.left) / W, py = (e.clientY - r.top) / H;
     const inside = id => { const b = boxes[id]; if (!b) return false; const a = -b.rot * Math.PI / 180, dx = (px - b.cx) * W, dy = (py - b.cy) * H; return Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) < b.w * W / 2 + 4 && Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) < b.h * H / 2 + 4; };
     const hits = Object.keys(boxes).filter(inside).reverse(); c = clip(hits[0]); S.sel = c?.id || null; S.cut = null; ui();
   }
-  if (!c) return; const o = pos(c), s = { x: o.x, y: o.y, k: c.type === 'cap' ? o.size : c.scale }, b = boxes[c.id], cx = r.left + b.cx * W, cy = r.top + b.cy * H, d0 = Math.hypot(e.clientX - cx, e.clientY - cy); let moved = false;
+  if (!c) return; const o = pos(c), s = { x: o.x, y: o.y, k: c.type === 'cap' ? o.size : o.scale }, b = boxes[c.id], cx = r.left + b.cx * W, cy = r.top + b.cy * H, d0 = Math.hypot(e.clientX - cx, e.clientY - cy); let moved = false;
   // Un video que llena la pantalla se desplaza dentro de su recuadro, sin dejar bordes negros.
   let pan = null;
-  if (!corner && framed(c) && c.scale === 1 && !c.rot && !c.x && !c.y) {
+  if (!corner && framed(c) && !c.kf?.length && c.scale === 1 && !c.rot && !c.x && !c.y) {
     const m = Mo.mediaOf(c), lay = c.lay || newLay('fill'), P = panes(lay, W, H), px = (e.clientX - r.left) / W, py = (e.clientY - r.top) / H, i = Math.max(0, P.findIndex(([x, y, w, k]) => px >= x && px < x + w && py >= y && py < y + k)), [, , w, k] = P[i], ts = c.type === 'image' ? c.in : Mo.srcTime(c, S.t), q = cropAt(lay.crops[i], ts, m.w / m.h, w * W / (k * H));
     if (q.w < .995 || q.h < .995) pan = (dx, dy) => { c.lay = lay; const mv = (v, d, z) => (z >= 1 ? .5 : Math.max(z / 2, Math.min(1 - z / 2, v - d * z))); setCrop(lay.crops[i], ts, { x: mv(q.x, dx / w * (c.flip ? -1 : 1), q.w), y: mv(q.y, dy / k, q.h), z: q.z }); };
   }
   $('frame').setPointerCapture(e.pointerId);
   $('frame').onpointermove = m => {
     const dx = (m.clientX - e.clientX) / W, dy = (m.clientY - e.clientY) / H; if (!moved && Math.hypot(dx * W, dy * H) < 4) return; moved = true;
-    if (corner) { const k = Math.max(.1, Math.min(6, s.k * Math.hypot(m.clientX - cx, m.clientY - cy) / d0)); if (c.type === 'cap') o.size = Math.min(3, k); else c.scale = k; }
+    if (corner) { const k = Math.max(.1, Math.min(6, s.k * Math.hypot(m.clientX - cx, m.clientY - cy) / d0)); if (c.type === 'cap') into(c).size = Math.min(3, k); else into(c).scale = k; }
     else if (pan) pan(dx, dy);
-    else { const st = v => (Math.abs(v) < .015 ? 0 : v); o.x = st(s.x + dx); o.y = st(s.y + dy); } draw();
+    else { const st = v => (Math.abs(v) < .015 ? 0 : v); const q = into(c); q.x = st(s.x + dx); q.y = st(s.y + dy); } draw();
   };
   $('frame').onpointerup = $('frame').onpointercancel = () => { $('frame').onpointermove = $('frame').onpointerup = $('frame').onpointercancel = null; if (moved) commit(); };
 };
@@ -182,7 +186,8 @@ function drawTimeline() {
     if (m) paint(e.firstChild, c, m, x0, cw, lane.clientHeight, sl, vw); else e.firstChild.width = 0;
   }
   for (const [id, e] of els) if (!seen.has(id)) { e.remove(); els.delete(id); }
-  lanes.querySelectorAll('.cutb,.tw').forEach(e => e.remove());
+  lanes.querySelectorAll('.cutb,.tw,.kfm').forEach(e => e.remove());
+  for (const lane of lanes.children) for (const c of S.P.clips) if (c.kf && c.track === lane.dataset.track) for (const k of c.kf) { const t = c.start + (k.t - c.in) / c.speed; if (t > c.start - .01 && t < end(c) + .01) lane.append(h('button', { className: 'kfm', style: `left:${X(t)}px`, title: 'Posición guardada', onpointerdown: e => e.stopPropagation(), onclick: () => { S.sel = c.id; A.seek(Math.max(c.start, Math.min(end(c) - .001, t))); ui(); } })); }
   for (const lane of lanes.querySelectorAll('.lane.video')) for (const c of Mo.onTrack(lane.dataset.track)) {
     const p = Mo.prevOf(c), q = Mo.transWindow(c); if (q) lane.append(h('div', { className: 'tw', style: `left:${X(q.s)}px;width:${q.d * zoom}px` }));
     if ((p && Math.min(p.dur, c.dur) * zoom > 30) || c.trans) lane.append(h('button', { className: 'cutb' + (c.trans ? ' has' : '') + (S.cut === c.id ? ' sel' : ''), style: `left:${X(c.start) + (p ? 0 : 12)}px`, title: 'Transición en este corte', onpointerdown: e => e.stopPropagation(), onclick: () => { S.cut = c.id; S.sel = null; ui(); A.tab('trans'); } }, icon(c.trans ? 'trans' : 'plus')));

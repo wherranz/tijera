@@ -51,7 +51,7 @@ async function asProjects(frame) {
   try {
     const names = new Set((await projects()).map(p => p.name));
     await each(L, frame, j.signal, (i, p, t) => j.set((i + p) / L.length, `Clip ${i + 1} de ${L.length}. ${t}…`), async (m, i) => {
-      const P = S.P, use = new Set(P.clips.flatMap(c => [c.media, c.logo])); P.media = P.media.filter(q => use.has(q.id)); let s = clean(m.titulo), b = s, k = 1; while (names.has(s)) s = `${b} (${++k})`; names.add(s); P.name = s;
+      const P = S.P, use = new Set(P.clips.flatMap(c => [c.media, c.logo, c.fondo?.media])); P.media = P.media.filter(q => use.has(q.id)); let s = clean(m.titulo), b = s, k = 1; while (names.has(s)) s = `${b} (${++k})`; names.add(s); P.name = s;
       const c = P.clips.find(c => c.type === 'video'); let img = null; try { const g = await grab(Mo.mediaOf(c), c.in + .5), v = h('canvas', { width: 240, height: 180 }), x = v.getContext('2d'), r = Math.min(240 / g.width, 180 / g.height); x.fillStyle = '#111'; x.fillRect(0, 0, 240, 180); x.drawImage(g, (240 - g.width * r) / 2, (180 - g.height * r) / 2, g.width * r, g.height * r); img = v.toDataURL('image/jpeg', .7); } catch { }
       const id = newId(); await store.set('kv', 'm:' + id, { name: s, at: Date.now() - i, dur: total(), ratio: P.ratio, img }); await store.set('kv', 'p:' + id, JSON.stringify(P)); n++; j.set((i + 1) / L.length, `${i + 1} de ${L.length}`);
     });
