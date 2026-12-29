@@ -9,7 +9,7 @@ import { exportVideo } from './export.js';
 const { S, M, commit, clip, end, total, fmt } = Mo;
 let A;                                                    // acciones que presta ui.js
 export const setActions = a => { A = a; };
-const st = { model: matchMedia('(pointer:coarse)').matches ? 'base' : 'small', lang: 'es', voice: '', busy: null, min: .5, moments: null, sil: null };
+const st = { model: matchMedia('(pointer:coarse)').matches ? 'base' : 'small', lang: 'es', voice: '', busy: null, min: .5, moments: null, sil: null, view: 'texto', a: -1, b: -1, more: false };
 const fonts = { '': 'La del estilo', ...Object.fromEntries(Object.keys(FONTS).map(k => [k, k])) };
 const live = () => A.draw(), done = () => commit();
 
@@ -43,6 +43,10 @@ const PAN = {
   subs: () => {
     const cp = S.P.caps, list = Mo.capClips(), sty = capStyle(cp);
     const out = [h('h2', {}, 'Subtítulos')];
+    if (list.length && !st.busy) {
+      out.push(h('div', { className: 'seg2' }, [['texto', 'Transcripción'], ['estilo', 'Estilo y voz']].map(([k, n]) => h('button', { id: 'v-' + k, 'aria-pressed': st.view === k, onclick: () => { st.view = k; $('panel').scrollTop = 0; panel('subs'); } }, n))));
+      if (st.view === 'texto') return [...out, ...transcript(list)];
+    }
     if (st.busy) { out.push(h('p', { id: 'stg' }, st.busy.label), h('div', { className: 'bar' }, h('i', { id: 'stp', style: `width:${st.busy.p * 100}%` })), h('button', { className: 'wide', onclick: () => { st.busy = null; stop(); panel('subs'); } }, 'Cancelar')); }
     else {
       const voices = S.P.tracks.filter(t => S.P.clips.some(c => c.track === t.id && audible(c)));
@@ -54,7 +58,6 @@ const PAN = {
         h('button', { className: 'go wide', id: 'gen', onclick: generate, disabled: !voices.length }, list.length ? 'Volver a generar desde la voz' : 'Generar desde la voz'),
         h('div', { className: 'row', style: 'margin-top:8px' }, h('button', { onclick: script }, 'Pegar guion'), h('button', { onclick: () => $('picksrt').click() }, 'Abrir SRT')));
     }
-    if (list.length && !st.busy) out.push(...textList(list));
     out.push(h('h3', {}, 'Estilo'), h('div', { className: 'grid caps3' }, Object.entries(CAPS).map(([k, s]) => h('button', { className: 'card', 'aria-pressed': cp.preset === k, title: s.n, onclick: () => { Object.assign(cp, { preset: k, color: null, active: null, font: null, upper: null }); commit(); } },
       thumb((x, w, hh) => { x.fillStyle = s.bg === '#ffffff' ? '#7a8f8a' : '#3f5a5c'; x.fillRect(0, 0, w, hh); const o = { start: 0, dur: 2, words: [{ w: 'Así', t: 0, d: .3 }, { w: 'se ve', t: .3, d: .9 }] }; drawCap(x, w, hh, o, .8, { preset: k, x: 0, y: 0, size: 3.1 / (s.size || 1) }); }, 280, 140), h('span', {}, s.n)))));
     out.push(h('h3', {}, 'Ajustes'),
@@ -108,15 +111,71 @@ const drop = c => { S.P.clips = S.P.clips.filter(k => k !== c); if (S.sel === c.
 const jump = (e, prefix, i) => { if (e.key !== 'Enter' && e.key !== 'Tab') return; const to = i + (e.shiftKey ? -1 : 1); e.preventDefault(); e.target.blur(); const n = $(prefix + to); n?.focus(); n?.select(); };
 function textList(list) {
   const from = h('input', { id: 'rfrom', placeholder: 'Palabra mal oída', 'aria-label': 'Palabra que quieres cambiar' }), to = h('input', { id: 'rto', placeholder: 'Palabra correcta', 'aria-label': 'Palabra correcta' });
-  return [h('h3', {}, 'Corregir el texto'), h('p', {}, 'Toca una frase y escribe. Borra la palabra que sobre; las demás siguen sincronizadas. Con *asteriscos* la resaltas.'),
-    h('div', { id: 'segs' }, list.map((c, i) => h('div', { className: 'seg', 'data-id': c.id },
+  return [h('h3', {}, 'Cambiar una palabra en todo el video'), h('div', { className: 'row' }, from, to),
+    h('button', { className: 'wide', id: 'rall', onclick: () => { if (!from.value.trim()) return toast('Escribe la palabra que quieres cambiar'); const n = Mo.replaceAll(from.value, to.value), gone = !to.value.trim(); if (n) commit(); toast(n ? `${gone ? 'Borrada' : 'Cambiada'} ${n} ${n === 1 ? 'vez' : 'veces'}` : 'No encontré esa palabra'); } }, 'Cambiar en todo'),
+    h('details', { open: st.open, ontoggle: e => { st.open = e.target.open; } }, h('summary', {}, 'Editar frase por frase'), h('p', {}, 'Borra la palabra que sobre; las demás siguen sincronizadas. Con *asteriscos* la resaltas.'), h('div', { id: 'segs' }, list.map((c, i) => h('div', { className: 'seg', 'data-id': c.id },
       h('button', { title: 'Ir a este momento', onclick: () => A.seek(c.start + .01) }, fmt(c.start, 1)),
       h('input', { id: 'seg-' + i, value: Mo.capText(c), 'aria-label': 'Subtítulo ' + (i + 1), onfocus: () => { A.pause(); A.seek(c.start + .01); }, onkeydown: e => jump(e, 'seg-', i),
         onchange: e => { const k = clip(c.id); if (!k) return; if (!e.target.value.trim()) return drop(k); quiet('panel', () => Mo.setCapText(k, e.target.value)); e.target.value = Mo.capText(k); } }),
       h('button', { title: 'Unir con el siguiente', disabled: i === list.length - 1, onclick: () => { const n = list[i + 1]; c.words.push(...n.words.map(w => ({ ...w, t: w.t + n.start - c.start }))); c.dur = end(n) - c.start; S.P.clips = S.P.clips.filter(k => k !== n); commit(); } }, icon('merge')),
-      h('button', { title: 'Borrar esta frase', onclick: () => drop(clip(c.id)) }, icon('x'))))),
-    h('h3', {}, 'Cambiar una palabra en todo el video'), h('div', { className: 'row' }, from, to),
-    h('button', { className: 'wide', id: 'rall', onclick: () => { if (!from.value.trim()) return toast('Escribe la palabra que quieres cambiar'); const n = Mo.replaceAll(from.value, to.value), gone = !to.value.trim(); if (n) commit(); toast(n ? `${gone ? 'Borrada' : 'Cambiada'} ${n} ${n === 1 ? 'vez' : 'veces'}` : 'No encontré esa palabra'); } }, 'Cambiar en todo')];
+      h('button', { title: 'Borrar esta frase', onclick: () => drop(clip(c.id)) }, icon('x'))))))];
+}
+// ---- Transcripción completa ----
+let flat = [], spans = [], lit = -1;
+const span2 = () => [Math.min(st.a, st.b), Math.max(st.a, st.b)];
+function pickWord(i, extend) {
+  if (extend && st.a >= 0) st.b = i; else st.a = st.b = i;
+  st.more = false; S.sel = S.cut = null; paintSel(); A.refresh();
+}
+function paintSel() {
+  const [a, b] = span2(); spans.forEach((e, i) => e.classList.toggle('pick', i >= a && i <= b && a >= 0));
+  $('wbar')?.replaceChildren(...wordBar());
+}
+const seekWord = i => A.seek(flat[i].t + .01);
+function edit(i, text) {
+  const { c, w } = flat[i], k = c.words.indexOf(w), v = text.trim().split(/\s+/).filter(Boolean); if (k < 0 || text.trim() === w.w) return;
+  if (!v.length) c.words.splice(k, 1); else if (v.length === 1) w.w = v[0]; else c.words.splice(k, 1, ...Mo.spread(v.map(x => ({ w: x })), w.t, w.d));
+  if (!c.words.length) S.P.clips = S.P.clips.filter(q => q !== c); commit();
+}
+export function dropWords(cutVideo) {
+  if (S.sel || S.cut || st.a < 0 || !$('trans') || !flat[span2()[1]]) return false;
+  const [a, b] = span2(), first = flat[a], last = flat[b];
+  if (cutVideo) {
+    const pv = flat[a - 1], nx = flat[b + 1], s = Math.max(pv ? pv.t + pv.w.d : 0, first.t - .04), e = Math.min(nx ? nx.t : total(), last.t + last.w.d + .06);
+    A.pause(); Mo.cutRange(Math.min(s, first.t), Math.max(e, first.t + .05)); A.seek(s); toast('Cortado del video. Con Deshacer lo recuperas.');
+  } else { const gone = new Set(flat.slice(a, b + 1).map(o => o.w)); for (const c of S.P.clips) if (c.type === 'cap') c.words = c.words.filter(w => !gone.has(w)); S.P.clips = S.P.clips.filter(c => c.type !== 'cap' || c.words.length); }
+  st.a = st.b = -1; commit(); return true;
+}
+function wordBar() {
+  const [a, b] = span2(), n = b - a + 1; if (a < 0 || !flat[b]) return [h('p', {}, matchMedia('(pointer:coarse)').matches ? 'Toca una palabra para ir a ese momento, cambiarla o borrarla.' : 'Toca una palabra para ir a ese momento. Arrastra para seleccionar varias.')];
+  const all = flat.slice(a, b + 1), hot = all.every(o => o.w.k);
+  return [n === 1
+    ? h('input', { id: 'wedit', value: flat[a].w.w, 'aria-label': 'Cambiar esta palabra', onchange: e => edit(a, e.target.value), onkeydown: e => { if (e.key !== 'Enter') return; e.preventDefault(); e.target.blur(); if (flat[a + 1]) { pickWord(a + 1); seekWord(a + 1); $('wedit').focus(); $('wedit').select(); } } })
+    : h('p', {}, `${n} palabras, ${(all.at(-1).t + all.at(-1).w.d - all[0].t).toFixed(1)} segundos`),
+  h('div', { className: 'row' }, h('button', { id: 'wcut', title: 'Quita este trozo del video y del audio', onclick: () => dropWords(true) }, 'Cortar del video'), h('button', { id: 'wdel', title: 'Solo quita el texto', onclick: () => dropWords(false) }, 'Borrar texto'),
+    h('button', { 'aria-pressed': hot, title: 'Resaltar', className: 'star', onclick: () => { for (const o of all) o.w.k = hot ? 0 : 1; commit(); } }, icon('star')),
+    h('button', { id: 'wmore', 'aria-pressed': st.more, title: 'Toca después otra palabra para seleccionar hasta ella', onclick: () => { st.more = !st.more; $('wmore').setAttribute('aria-pressed', st.more); } }, 'Hasta…'))];
+}
+function transcript(list) {
+  flat = list.flatMap(c => c.words.map(w => ({ c, w, t: c.start + w.t }))); lit = -1; if (Math.max(st.a, st.b) >= flat.length) st.a = st.b = -1;
+  const box = h('div', { id: 'trans' }), [a, b] = span2(); let p = null, n = 0; spans = [];
+  flat.forEach((o, i) => {
+    const pv = flat[i - 1];
+    if (!p || o.t - pv.t - pv.w.d > 1.2 || (n > 28 && /[.?!…]$/.test(pv.w.w)) || n > 70) { p = h('div', { className: 'para' }, h('time', {}, fmt(o.t))); box.append(p); n = 0; }
+    const e = h('span', { className: (o.w.k ? 'hot' : '') + (a >= 0 && i >= a && i <= b ? ' pick' : '') }, o.w.w); e.dataset.i = i; spans.push(e); p.append(e, ' '); n++;
+  });
+  const at = e => { const q = document.elementFromPoint(e.clientX, e.clientY)?.closest('#trans span'); return q ? +q.dataset.i : -1; };
+  box.onclick = e => { const i = at(e); if (i < 0 || box.drag) { box.drag = false; return; } pickWord(i, e.shiftKey || st.more); if (st.a === st.b) seekWord(i); };
+  box.ondblclick = () => { $('wedit')?.focus(); $('wedit')?.select(); };
+  box.onpointerdown = e => { box.drag = false; const i = at(e); if (e.pointerType !== 'mouse' || e.button || e.shiftKey || i < 0) return; const mv = m => { const j = at(m); if (j >= 0 && (j !== i || box.drag)) { box.drag = true; st.a = i; if (st.b !== j) { st.b = j; S.sel = S.cut = null; paintSel(); } } }; addEventListener('pointermove', mv); addEventListener('pointerup', () => { removeEventListener('pointermove', mv); if (box.drag) { A.refresh(); setTimeout(() => { box.drag = false; }); } }, { once: true }); };
+  return [box, h('div', { id: 'wbar' }, wordBar()), ...textList(list)];
+}
+function follow(t) {
+  if (!spans.length || !spans[0].isConnected) return;
+  let lo = 0, hi = flat.length - 1, i = -1; while (lo <= hi) { const m = (lo + hi) >> 1; if (flat[m].t <= t + .02) { i = m; lo = m + 1; } else hi = m - 1; }
+  if (i >= 0 && t > flat[i].t + flat[i].w.d + .6) i = -1;
+  if (i === lit) return; spans[lit]?.classList.remove('now'); lit = i; if (i < 0) return; spans[i].classList.add('now');
+  if (S.playing) { const P = $('panel'), r = P.getBoundingClientRect(), q = spans[i].getBoundingClientRect(), foot = $('wbar').offsetHeight + 20; if (q.bottom > r.bottom - foot || q.top < r.top) P.scrollTop += q.top - r.top - r.height * .25; }
 }
 function wordList(c) {
   return h('div', { id: 'words' }, c.words.map((w, i) => h('div', { className: 'word' },
@@ -137,7 +196,7 @@ export function props() {
   if (!c) { p.replaceChildren(h('h2', {}, 'Ajustes'), h('p', {}, 'Selecciona un clip para cambiar su tamaño, velocidad, volumen o color.'), h('label', { className: 'chk' }, 'Color de fondo', h('input', { type: 'color', value: S.P.bg, oninput: e => { S.P.bg = e.target.value; live(); }, onchange: done }))); return; }
   const m = c.media && Mo.mediaOf(c), k = [], set = (key, r = 1) => v => { c[key] = v; };
   k.push(h('h2', {}, c.type === 'cap' ? 'Subtítulo' : c.type === 'text' ? 'Texto' : m?.name || 'Clip'));
-  if (c.type === 'cap') k.push(h('p', {}, 'Escribe encima para cambiar una palabra o bórrala con la equis.'), wordList(c), h('button', { className: 'wide', style: 'margin-top:12px', onclick: () => A.tab('subs') }, 'Ver todas las frases'), h('button', { className: 'wide', onclick: () => drop(c) }, 'Borrar esta frase'));
+  if (c.type === 'cap') k.push(h('p', {}, 'Escribe encima para cambiar una palabra o bórrala con la equis.'), wordList(c), h('button', { className: 'wide', style: 'margin-top:12px', onclick: () => { st.view = 'texto'; A.tab('subs'); } }, 'Ver la transcripción'), h('button', { className: 'wide', onclick: () => drop(c) }, 'Borrar esta frase'));
   if (c.type === 'text') k.push(h('textarea', { id: 'ttl', value: c.text, rows: 3, 'aria-label': 'Texto', oninput: e => { c.text = e.target.value; live(); A.timeline(); }, onchange: done }),
     h('div', { style: 'height:10px' }), select('Estilo', c.preset, Object.fromEntries(Object.entries(TITLES).map(([a, b]) => [a, b.n])), v => { c.preset = v; c.color = c.font = null; commit(); }), select('Letra', c.font || '', fonts, v => { c.font = v || null; commit(); }),
     select('Animación', c.anim, { pop: 'Rebote', subir: 'Subir', fundido: 'Fundido', escribir: 'Máquina de escribir', ninguna: 'Ninguna' }, v => { c.anim = v; commit(); A.seek(c.start); A.play(); }),
@@ -159,7 +218,7 @@ export function props() {
     h('button', { className: 'wide', onclick: () => { for (const q of S.P.clips) if (q.fx && q.track === c.track) q.fx = { ...c.fx }; commit(); toast('Color copiado a toda la pista'); } }, 'Copiar color a toda la pista'));
   p.replaceChildren(...k); if (same) p.scrollTop = y;
 }
-export function markCap(t) { const c = S.P.clips.find(c => c.type === 'cap' && t >= c.start && t < end(c)); document.querySelectorAll('.seg.on').forEach(e => { if (e.dataset.id !== c?.id) e.classList.remove('on'); }); if (c) document.querySelector(`.seg[data-id="${c.id}"]`)?.classList.add('on'); }
+export function markCap(t) { follow(t); const c = S.P.clips.find(c => c.type === 'cap' && t >= c.start && t < end(c)); document.querySelectorAll('.seg.on').forEach(e => { if (e.dataset.id !== c?.id) e.classList.remove('on'); }); if (c) document.querySelector(`.seg[data-id="${c.id}"]`)?.classList.add('on'); }
 
 // ---- Acciones con espera ----
 async function generate() {
@@ -169,7 +228,7 @@ async function generate() {
     const only = st.voice && S.P.tracks.some(t => t.id === st.voice) ? c => c.track === st.voice : null;
     const w = await transcribe({ model: A.models.includes(st.model) ? st.model : 'base', lang: st.lang, only, stage, dead: () => st.busy !== me, partial: ws => { if (st.busy !== me || !ws.length) return; Mo.setCaptions(ws); A.timeline(); A.draw(); } });
     if (st.busy !== me) return; st.busy = null;
-    if (!w?.length) toast('No encontré palabras en el audio'); else { Mo.setCaptions(w); S.P.demo = false; toast(`Listo: ${w.length} palabras`); }
+    if (!w?.length) toast('No encontré palabras en el audio'); else { Mo.setCaptions(w); st.view = 'texto'; st.a = st.b = -1; S.P.demo = false; toast(`Listo: ${w.length} palabras`); }
     commit();
   } catch (e) { console.error(e); if (st.busy === me) { st.busy = null; stop(); toast('No pude generar los subtítulos. ' + e.message, 7000); panel('subs'); } }
 }

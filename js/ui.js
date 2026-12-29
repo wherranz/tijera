@@ -14,6 +14,7 @@ const draw = () => { dirty = true; }, timeline = () => { tlDirty = true; };
 // ---- Acciones ----
 const A = {
   models: ['base'], ai: null, draw, timeline,
+  refresh: () => ui(),
   seek(t) { player.seek(Math.max(0, Math.min(t, total()))); draw(); },
   play() { player.play(total()).then(ui); }, pause() { if (S.playing) { player.pause(); ui(); } },
   tab(t) { tab = document.body.dataset.tab = t; document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t)); Pa.panel(t === 'clip' ? 'medios' : t); },
@@ -64,6 +65,7 @@ function split() {
   if (n) commit(); else toast('Pon el cursor sobre un clip para dividirlo');
 }
 function del(ripple) {
+  if (Pa.dropWords(ripple)) return;
   if (S.cut) { const c = clip(S.cut); if (c) c.trans = null; S.cut = null; return commit(); }
   const c = Mo.selClip(); if (!c) return toast('Selecciona un clip'); const a = c.start, b = end(c);
   S.P.clips = S.P.clips.filter(k => k !== c); S.sel = null;
