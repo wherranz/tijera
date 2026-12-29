@@ -1,0 +1,7 @@
+models/biblia/vbl.bin
+Versión Biblia Libre, © Jonathan Gallagher 2022. Traductores: Jonathan Gallagher y Shelly Barrios de Avila.
+Licencia Creative Commons Atribución-CompartirIgual 4.0: https://creativecommons.org/licenses/by-sa/4.0/
+Cambios: solo el formato del archivo; el texto es el mismo. Origen: www.freebibleversion.org (eBible.org, open-bibles).
+
+models/biblia/rv1909.bin
+Reina-Valera 1909, dominio público. Se quitaron los títulos de los salmos y se actualizaron algunas tildes.
