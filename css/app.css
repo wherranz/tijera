@@ -138,3 +138,4 @@ kbd{font:inherit;font-size:13px;color:var(--ink);background:var(--p3);border-rad
 #tour.hola{left:50%;top:64px;translate:-50% 0}.tf{display:flex;gap:8px;align-items:center}.tf span{flex:1;font-size:13px;color:var(--dim);white-space:nowrap}
 @media(max-width:660px){#help{display:none}}
 .k.var.sel::after{content:"";position:absolute;inset:0;border:3px solid var(--hot);border-radius:6px;pointer-events:none}
+#first,#last{width:36px}#first svg,#last svg{fill:currentColor}@media(max-width:660px){#transport{gap:3px}#first,#last{width:34px;padding:4px}#transport select{padding:6px 4px}#clock{min-width:0;font-size:13px}}
