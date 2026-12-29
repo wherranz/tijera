@@ -47,7 +47,7 @@ const PAN = {
       out.push(h('div', { className: 'seg2' }, [['texto', 'Transcripción'], ['estilo', 'Estilo y voz']].map(([k, n]) => h('button', { id: 'v-' + k, 'aria-pressed': st.view === k, onclick: () => { st.view = k; $('panel').scrollTop = 0; panel('subs'); } }, n))));
       if (st.view === 'texto') return [...out, ...transcript(list)];
     }
-    if (st.busy) { out.push(h('p', { id: 'stg' }, st.busy.label), h('div', { className: 'bar' }, h('i', { id: 'stp', style: `width:${st.busy.p * 100}%` })), h('button', { className: 'wide', onclick: () => { st.busy = null; stop(); panel('subs'); } }, 'Cancelar')); }
+    if (st.busy) { out.push(h('p', { id: 'stg' }, st.busy.label), h('div', { className: 'bar' }, h('i', { id: 'stp', style: `width:${st.busy.p * 100}%` })), h('button', { className: 'wide', onclick: () => { st.busy = null; stop(); st.view = 'estilo'; commit(); panel('subs'); toast('Cancelado. Lo que ya se descargó queda guardado.'); } }, 'Cancelar')); }
     else {
       const voices = S.P.tracks.filter(t => S.P.clips.some(c => c.track === t.id && audible(c)));
       out.push(
@@ -168,7 +168,7 @@ function transcript(list) {
   box.onclick = e => { const i = at(e); if (i < 0 || box.drag) { box.drag = false; return; } pickWord(i, e.shiftKey || st.more); if (st.a === st.b) seekWord(i); };
   box.ondblclick = () => { $('wedit')?.focus(); $('wedit')?.select(); };
   box.onpointerdown = e => { box.drag = false; const i = at(e); if (e.pointerType !== 'mouse' || e.button || e.shiftKey || i < 0) return; const mv = m => { const j = at(m); if (j >= 0 && (j !== i || box.drag)) { box.drag = true; st.a = i; if (st.b !== j) { st.b = j; S.sel = S.cut = null; paintSel(); } } }; addEventListener('pointermove', mv); addEventListener('pointerup', () => { removeEventListener('pointermove', mv); if (box.drag) { A.refresh(); setTimeout(() => { box.drag = false; }); } }, { once: true }); };
-  return [box, h('div', { id: 'wbar' }, wordBar()), ...textList(list)];
+  return [box, h('div', { id: 'wbar' }, wordBar()), ...textList(list), h('button', { className: 'wide', id: 'regen', onclick: () => { st.view = 'estilo'; $('panel').scrollTop = 0; panel('subs'); } }, 'Volver a generar desde la voz')];
 }
 function follow(t) {
   if (!spans.length || !spans[0].isConnected) return;
@@ -223,14 +223,14 @@ export function markCap(t) { follow(t); const c = S.P.clips.find(c => c.type ===
 // ---- Acciones con espera ----
 async function generate() {
   const me = st.busy = { label: 'Preparando el audio', p: 0 }; A.pause(); panel('subs');
-  const stage = (label, p) => { if (st.busy !== me) return; me.label = label; me.p = p; if ($('stg')) { $('stg').textContent = `${label}… ${Math.round(p * 100)}%`; $('stp').style.width = p * 100 + '%'; } };
+  const stage = (label, p) => { if (st.busy !== me) return; me.label = label; me.p = p; if ($('stg')) { $('stg').textContent = `${label}… ${Math.floor(p * 100)}%`; $('stp').style.width = p * 100 + '%'; } };
   try {
     const only = st.voice && S.P.tracks.some(t => t.id === st.voice) ? c => c.track === st.voice : null;
-    const w = await transcribe({ model: A.models.includes(st.model) ? st.model : 'base', lang: st.lang, only, stage, dead: () => st.busy !== me, partial: ws => { if (st.busy !== me || !ws.length) return; Mo.setCaptions(ws); A.timeline(); A.draw(); } });
+    const w = await transcribe({ model: A.models.includes(st.model) ? st.model : 'base', lang: st.lang, only, stage, partial: ws => { if (st.busy !== me || !ws.length) return; Mo.setCaptions(ws); A.timeline(); A.draw(); } });
     if (st.busy !== me) return; st.busy = null;
     if (!w?.length) toast('No encontré palabras en el audio'); else { Mo.setCaptions(w); st.view = 'texto'; st.a = st.b = -1; S.P.demo = false; toast(`Listo: ${w.length} palabras`); }
     commit();
-  } catch (e) { console.error(e); if (st.busy === me) { st.busy = null; stop(); toast('No pude generar los subtítulos. ' + e.message, 7000); panel('subs'); } }
+  } catch (e) { if (st.busy !== me) return; console.error(e); if (st.busy === me) { st.busy = null; stop(); toast('No pude generar los subtítulos. ' + e.message, 7000); panel('subs'); } }
 }
 function script() {
   const ta = h('textarea', { id: 'script', placeholder: 'Pega aquí lo que se dice en el video' });
