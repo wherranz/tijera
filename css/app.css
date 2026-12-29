@@ -37,7 +37,7 @@ h3{font-size:14px;font-weight:600;margin:20px 0 8px}
 p{margin:0 0 12px;color:var(--dim);font-size:14px}
 .row{display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap}.row>*{flex:1}
 .fld{display:grid;grid-template-columns:auto auto;justify-content:space-between;margin-bottom:8px;font-size:14px}.fld input[type=range]{grid-column:1/-1}.fld output{color:var(--dim);font-variant-numeric:tabular-nums}
-label.chk,label.sel{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;margin-bottom:10px;min-height:32px}label.sel select{width:58%}
+label.chk,label.sel{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:14px;margin-bottom:10px;min-height:32px}label.sel select,label.sel input{width:58%!important}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(88px,1fr));gap:8px}
 .card{width:100%;padding:0;overflow:hidden;font-size:13px;line-height:1.2;text-align:center;display:block;position:relative;min-height:0}
 .card canvas,.card .ph{display:block;width:100%;aspect-ratio:4/3;background:#000;object-fit:cover}.card span{display:block;padding:6px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -119,3 +119,4 @@ dialog.hd{width:min(760px,calc(100vw - 32px))}#hdpv{width:auto;max-height:46vh;b
 .mini{position:relative;display:grid;grid-template:12px 1fr 20px/1fr 1.6fr;gap:2px;height:72px;border-radius:6px;overflow:hidden;background:var(--bg)}.mini i{background:var(--p1)}.mini i:first-child{grid-column:1/-1;background:linear-gradient(90deg,var(--p1) 76%,var(--hot) 0)}.mini i:nth-child(2){background:linear-gradient(var(--p1),var(--p2))}.mini i:nth-child(3){background:var(--bg)}.mini i:nth-child(4){grid-column:1/-1;background:linear-gradient(var(--cap) 0 0) 0 2px/45% 7px no-repeat,linear-gradient(var(--video) 0 0) 0 11px/80% 7px no-repeat,var(--lane)}
 .mini.half{position:absolute;inset:0;height:auto;border-radius:0;clip-path:polygon(100% 0,100% 100%,0 100%)}
 @media(max-width:660px){header .ic{width:34px;padding:4px}}
+.mlogo{flex:0 0 56px!important;width:56px;height:44px;object-fit:contain;border-radius:6px;background:repeating-conic-gradient(#8a8a8a 0 25%,#b5b5b5 0 50%) 0/14px 14px;padding:3px}.cita b{font-size:15px}

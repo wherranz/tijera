@@ -1,6 +1,7 @@
 // Compositor: dibuja un instante del proyecto. Lo usan igual la vista previa y la exportación.
 import { S, end, srcTime, transWindow, onTrack } from './model.js';
 import { TRANS } from './transitions.js';
+import { CARDS, drawCard } from './cards.js';
 import { panes, cropAt } from './layout.js';
 
 export const FONTS = { 'Oswald': 700, 'Montserrat': 900, 'Anton': 400, 'Poppins': 800, 'Bebas Neue': 400, 'Archivo Black': 400, 'Luckiest Guy': 400, 'Bangers': 400, 'Permanent Marker': 400, 'Lora': 700, 'Rubik': 800 };
@@ -192,6 +193,7 @@ export function drawCap(x, W, H, c, t, cp) {
   boxes[c.id] = { cx: .5 + cp.x, cy: .5 + cp.y, w: (bw + px * .6) / W, h: (bh + px * .3) / H, rot: 0 };
 }
 export function drawTitle(x, W, H, c, t) {
+  if (CARDS[c.preset]) { boxes[c.id] = drawCard(x, W, H, c, t); return; }
   const st = { ...TITLES[c.preset] || TITLES.limpio }; if (c.color) st.color = c.color; if (c.font) st.font = c.font;
   const px = Math.min(W, H * .75) * .1 * c.scale; x.save(); x.font = font(st, px); x.textBaseline = 'alphabetic';
   const now = t - c.start, left = end(c) - t, A = c.anim, q = clamp(now / .35, 0, 1), e = 1 - (1 - q) ** 3, o = clamp(left / .2, 0, 1);

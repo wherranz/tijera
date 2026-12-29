@@ -5,6 +5,8 @@ import { $, h, icon, toast, dialog, closeDlg, slider, check, select } from './ut
 import { CAPS, TITLES, FILTERS, FONTS, drawCap, drawTitle, capStyle } from './engine.js';
 import { TRANS } from './transitions.js';
 import { listen, audible, vozOk } from './media.js';
+import { CARDS } from './cards.js';
+import { churchPanel, cardOptions, apply, strip, hasMarca } from './iglesia.js';
 import { silences, transcribe, stop } from './speech.js';
 import { best } from './moments.js';
 import { exportVideo } from './export.js';
@@ -16,7 +18,7 @@ const st = { model: matchMedia('(pointer:coarse)').matches ? 'base' : 'small', l
 const fonts = { '': 'La del estilo', ...Object.fromEntries(Object.keys(FONTS).map(k => [k, k])) };
 const live = () => A.draw(), done = () => commit();
 
-export const TABS = { medios: 'Medios', subs: 'Subtítulos', texto: 'Texto', trans: 'Transición', magia: 'Auto', clip: 'Ajustes' };
+export const TABS = { medios: 'Medios', subs: 'Subtítulos', texto: 'Texto', trans: 'Transición', iglesia: 'Iglesia', magia: 'Auto', clip: 'Ajustes' };
 const hold = {};                                          // no redibujar el panel donde se está escribiendo
 function quiet(where, fn) { hold[where] = true; try { fn(); commit(); } finally { hold[where] = false; } }
 export function panel(tab) {
@@ -104,7 +106,7 @@ const PAN = {
       h('h3', {}, 'Quitar silencios'),
       slider('Pausa mínima', () => st.min, v => { st.min = v; }, { min: .25, max: 2, step: .05, f: v => v.toFixed(2) + ' s', done: () => { st.sil = null; panel('magia'); } })];
     if (st.sil) { const s = st.sil.reduce((a, [x, y]) => a + y - x, 0); out.push(h('p', {}, st.sil.length ? `Encontré ${st.sil.length} pausas. El video quedará ${s.toFixed(1)} segundos más corto.` : 'No hay pausas de esa duración.'), st.sil.length ? h('button', { className: 'go wide', onclick: () => { for (const [a, b] of [...st.sil].reverse()) Mo.cutRange(a, b); toast(`Quité ${st.sil.length} pausas`); st.sil = null; commit(); } }, 'Quitar pausas') : null); }
-    else out.push(h('button', { className: 'wide', id: 'findsil', disabled: !S.P.clips.some(audible), onclick: async e => { e.target.disabled = true; e.target.textContent = 'Escuchando…'; try { st.sil = silences(await listen(total(), null, null, false), st.min).list; } catch (x) { toast('No pude leer el audio'); console.error(x); } panel('magia'); } }, 'Buscar pausas'));
+    else out.push(h('button', { className: 'wide', id: 'findsil', disabled: !S.P.clips.some(audible), onclick: async e => { e.target.disabled = true; e.target.textContent = 'Escuchando…'; try { const [a0, z0] = Mo.content(); st.sil = silences(await listen(total(), null, null, false), st.min).list.map(([a, b]) => [Math.max(a, a0), Math.min(b, z0)]).filter(([a, b]) => b - a > .1); } catch (x) { toast('No pude leer el audio'); console.error(x); } panel('magia'); } }, 'Buscar pausas'));
     const mu = caps ? fillers() : [];
     out.push(h('h3', {}, 'Quitar muletillas'), h('p', {}, caps ? 'Corta del video estas palabras. Escríbelas separadas por comas.' : 'Primero genera los subtítulos para encontrar las muletillas.'),
       ...(caps ? [h('input', { id: 'mul', value: st.mul, 'aria-label': 'Muletillas', style: 'margin-bottom:8px', onchange: e => { st.mul = e.target.value; panel('magia'); } }),
@@ -114,6 +116,7 @@ const PAN = {
     for (const m of st.moments || []) out.push(h('div', { className: 'moment', style: 'margin-top:10px' }, h('b', {}, m.titulo), h('p', {}, `${fmt(m.inicio)} a ${fmt(m.fin)}. ${m.motivo}`), h('div', { className: 'row' }, h('button', { onclick: () => { A.seek(m.inicio); A.play(); } }, 'Ver'), h('button', { onclick: () => useMoment(m) }, 'Usar este'))));
     return out.filter(Boolean);
   },
+  iglesia: churchPanel,
   clip: () => [],
 };
 
@@ -208,7 +211,12 @@ export function props() {
   const m = c.media && Mo.mediaOf(c), k = [], set = (key, r = 1) => v => { c[key] = v; };
   k.push(h('h2', {}, c.type === 'cap' ? 'Subtítulo' : c.type === 'text' ? 'Texto' : m?.name || 'Clip'));
   if (c.type === 'cap') k.push(h('p', {}, 'Escribe encima para cambiar una palabra o bórrala con la equis.'), wordList(c), h('button', { className: 'wide', style: 'margin-top:12px', onclick: () => { st.view = 'texto'; A.tab('subs'); } }, 'Ver la transcripción'), h('button', { className: 'wide', onclick: () => drop(c) }, 'Borrar esta frase'));
-  if (c.type === 'text') k.push(h('textarea', { id: 'ttl', value: c.text, rows: 3, 'aria-label': 'Texto', oninput: e => { c.text = e.target.value; live(); A.timeline(); }, onchange: done }),
+  if (c.type === 'text' && CARDS[c.preset]) k.push(h('textarea', { id: 'ttl', value: c.text, rows: CARDS[c.preset].kind === 'verso' ? 6 : 2, 'aria-label': 'Texto', oninput: e => { c.text = e.target.value; live(); A.timeline(); }, onchange: done }),
+    h('label', { className: 'sel', style: 'margin-top:10px' }, CARDS[c.preset].kind === 'verso' ? 'Cita' : 'Segunda línea', h('input', { id: 'sub', value: c.sub || '', oninput: e => { c.sub = e.target.value; live(); }, onchange: done })),
+    CARDS[c.preset].kind === 'verso' ? select('Estilo', c.preset, cardOptions(c), v => { c.preset = v; c.color = null; commit(); }) : '',
+    h('label', { className: 'chk' }, CARDS[c.preset].kind === 'verso' ? 'Color de la cita' : 'Color', h('input', { type: 'color', value: c.color || (CARDS[c.preset].kind === 'portada' ? CARDS[c.preset].bg : CARDS[c.preset].hot), oninput: e => { c.color = e.target.value; live(); }, onchange: done })),
+    slider('Tamaño', () => c.scale, set('scale'), { min: .4, max: 2, ...o }), c.marca === 'entrada' || c.marca === 'cierre' ? slider('Duración', () => c.dur, set('dur'), { min: 1.5, max: 10, step: .1, f: v => v.toFixed(1) + ' s', live: () => { live(); A.timeline(); }, done }) : '');
+  else if (c.type === 'text') k.push(h('textarea', { id: 'ttl', value: c.text, rows: 3, 'aria-label': 'Texto', oninput: e => { c.text = e.target.value; live(); A.timeline(); }, onchange: done }),
     h('div', { style: 'height:10px' }), select('Estilo', c.preset, Object.fromEntries(Object.entries(TITLES).map(([a, b]) => [a, b.n])), v => { c.preset = v; c.color = c.font = null; commit(); }), select('Letra', c.font || '', fonts, v => { c.font = v || null; commit(); }),
     select('Animación', c.anim, { pop: 'Rebote', subir: 'Subir', fundido: 'Fundido', escribir: 'Máquina de escribir', ninguna: 'Ninguna' }, v => { c.anim = v; commit(); A.seek(c.start); A.play(); }),
     h('label', { className: 'chk' }, 'Color', h('input', { type: 'color', value: c.color || TITLES[c.preset].color, oninput: e => { c.color = e.target.value; live(); }, onchange: done })),
@@ -276,7 +284,7 @@ function script() {
   } }, 'Crear subtítulos')));
 }
 function useMoment(m) {
-  A.pause(); const T = total(); if (m.fin < T) Mo.cutRange(m.fin, T + 1); Mo.cutRange(0, m.inicio); S.P.ratio = '9:16'; st.moments = null; st.sil = null; S.sel = S.cut = null; A.seek(0); commit(); A.fit(); toast('Fragmento listo. Con Deshacer vuelves al video completo.', 5000);
+  A.pause(); const mk = hasMarca(); if (mk) { const d = S.P.mshift || 0; strip(); m = { ...m, inicio: Math.max(0, m.inicio - d), fin: m.fin - d }; } const T = total(); if (m.fin < T) Mo.cutRange(m.fin, T + 1); Mo.cutRange(0, m.inicio); S.P.ratio = '9:16'; st.moments = null; st.sil = null; S.sel = S.cut = null; A.seek(0); if (mk) apply(true).catch(console.error); commit(); A.fit(); toast('Fragmento listo. Con Deshacer vuelves al video completo.', 5000);
 }
 // Al cambiar de proyecto: se para lo que esté en marcha y se olvida lo del anterior.
 export function leave() { if (st.busy) { st.busy = null; stop(); } st.rf?.ctl.abort(); st.rf = null; Object.assign(st, { voice: '', moments: null, sil: null, view: 'texto', a: -1, b: -1, more: false }); }

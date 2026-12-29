@@ -10,6 +10,7 @@ import { demo } from './demo.js';
 import * as Pr from './projects.js';
 import { isBackup } from './backup.js';
 import { voiceJob, hdDialog, hdBack, autoLight, setEnhanceActions } from './enhance.js';
+import { setChurch, loadMarca, auto, reratio } from './iglesia.js';
 import { newLay, panes, cropAt, setCrop } from './layout.js';
 import { cropDialog, setCropActions, subject, framed } from './crop.js';
 const { S, M, commit, clip, end, total, fmt, RATIOS } = Mo;
@@ -46,7 +47,7 @@ const A = {
   fit() { const T = Math.max(4, total()); zoom = Math.max(.5, Math.min(400, (sc.clientWidth - left - 40) / T)); $('zoom').value = Math.log2(zoom); sc.scrollLeft = 0; timeline(); },
 };
 A.crop = c => cropDialog(c?.id ? c : undefined);
-Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A); setEnhanceActions(A); Object.assign(A, { voiceJob, hdDialog, hdBack, autoLight });
+setChurch(A, () => { if (tab === 'iglesia') Pa.panel('iglesia'); }); Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A); setEnhanceActions(A); Object.assign(A, { tidy, voiceJob, hdDialog, hdBack, autoLight });
 // Cambia el proyecto abierto. Lo que estuviera a medias en el anterior se detiene.
 function swap(P, id, files) {
   if (sv) Pr.save().catch(() => {});                      // el último cambio del anterior, aunque llegue justo ahora
@@ -71,7 +72,7 @@ Object.assign(A, {
 });
 async function addFiles(files, at) {
   files = [...files]; const bk = files.filter(isBackup); files = files.filter(f => !isBackup(f)); for (const f of bk) await Pr.restore(f); if (!files.length) return;
-  if (S.P.demo) fresh(await Pr.freshName());
+  if (S.P.demo) fresh(await Pr.freshName()); const born = !S.P.media.length;
   navigator.storage?.persist?.().catch(() => {});       // pide que el navegador no lo borre por su cuenta
   const pid = S.pid; let first = true;
   for (const f of files) {
@@ -84,7 +85,7 @@ async function addFiles(files, at) {
       analyse(m, () => { timeline(); draw(); if (tab === 'medios' && M.get(m.id).prog !== 0) lazyPanel(); }).then(() => { lazyPanel(); }).catch(console.error);
     } catch (e) { console.error(e); toast(e.message, 6000); }
   }
-  A.fit();
+  A.fit(); if (born && S.P.clips.length) auto().catch(console.warn);
 }
 let lp; const lazyPanel = () => { clearTimeout(lp); lp = setTimeout(() => { if (tab === 'medios' || tab === 'clip') Pa.panel('medios'); }, 200); };
 
@@ -98,7 +99,7 @@ function del(ripple) {
   if (S.cut) { const c = clip(S.cut); if (c) c.trans = null; S.cut = null; return commit(); }
   const c = Mo.selClip(); if (!c) return toast('Selecciona un clip'); const a = c.start, b = end(c);
   S.P.clips = S.P.clips.filter(k => k !== c); S.sel = null;
-  if (ripple) { Mo.cutRange(a, b); if (S.t > a) A.seek(Math.max(a, S.t - (b - a))); }
+  if (ripple && !c.marca) { Mo.cutRange(a, b); if (S.t > a) A.seek(Math.max(a, S.t - (b - a))); }
   commit();
 }
 function trimTo(side) {
@@ -254,7 +255,7 @@ async function boot() {
   $('undo').append(icon('undo')); $('redo').append(icon('redo')); $('full').append(icon('full'));
   $('undo').onclick = () => Mo.travel(-1); $('redo').onclick = () => Mo.travel(1); $('export').onclick = Pa.exportDialog;
   $('play').onclick = () => (S.playing ? A.pause() : A.play()); $('ratio').onchange = e => {
-    S.P.ratio = e.target.value; commit(); const c = subject(), m = c && Mo.mediaOf(c), [w, k] = RATIOS[S.P.ratio];
+    S.P.ratio = e.target.value; reratio(); commit(); const c = subject(), m = c && Mo.mediaOf(c), [w, k] = RATIOS[S.P.ratio];
     if (!S.P.demo && framed(c) && Math.abs(Math.log(m.w / m.h / (w / k))) > .15) A.crop(c);   // no cabe igual: que elija qué se ve
   };
   $('crop').append(icon('crop'), 'Recuadro'); $('crop').onclick = () => A.crop();
@@ -273,6 +274,7 @@ async function boot() {
   });
   $('theme').append(icon('theme')); $('theme').onclick = themeDialog; initTheme(() => { timeline(); Pa.panel(tab === 'clip' ? 'medios' : tab); });
   $('projects').append(icon('folder'), h('span', {}, 'Proyectos')); $('projects').onclick = () => A.projects();
+  loadMarca().then(() => { if (tab === 'iglesia') Pa.panel('iglesia'); });
   let r = null, id = null;
   try { await Pr.migrate(); id = await store.get('kv', 'cur'); r = id && await Pr.load(id); if (!r) { id = (await Pr.list())[0]?.id; r = id && await Pr.load(id); } } catch (e) { console.warn(e); if (e?.name === 'SecurityError' || e?.name === 'InvalidStateError') saved(false); }
   if (r) { swap(r.P, id, r.files); if (r.lost) toast(`Faltan ${r.lost} archivos de este proyecto. Vuelve a añadirlos.`, 7000); }

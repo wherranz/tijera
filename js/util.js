@@ -5,6 +5,7 @@ export function h(tag, props = {}, ...kids) {
   e.append(...kids.flat().filter(k => k != null && k !== false)); return e;
 }
 const I = {
+  iglesia: '<path d="M12 2v6M9.500 4.500h5M4 21V13l8-5 8 5v8zM10 21v-5h4v5"/>',
   theme: '<path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 2-2 0-1.700 1-2.500 2.500-2.500H18a3 3 0 0 0 3-3C21 7.500 17 3 12 3z"/><path d="M7.500 11.500h.01M10.500 7.500h.01M15 8h.01" stroke-width="2.600"/>',
   medios: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>', subs: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 14h4M14 14h3M7 10.5h2M12 10.5h5"/>',
   texto: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>', trans: '<path d="M3 5h7l4 14h7M3 19h7l1.2-4M12.8 9 14 5h7"/>', magia: '<path d="m4 20 11-11M14 4v3M20 10h-3M18.5 5.5l-2 2M9 5l.5 1.5M19 15l-1.5-.5"/>',

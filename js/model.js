@@ -27,7 +27,21 @@ export const onTrack = id => S.P.clips.filter(c => c.track === id).sort((a, b) =
 export const kindFor = c => (c.type === 'image' ? 'video' : c.type);
 export const srcTime = (c, t) => c.in + (t - c.start) * c.speed;
 
+// La marca de la iglesia (entrada, logo y cierre) sigue al contenido: se llama antes de guardar cada cambio.
+// P.mshift es lo que la entrada desplaza al resto; si se borra o cambia de duración, todo se recoloca.
+const LAP = .4;
+export function content() { const l = S.P.clips.filter(c => !c.marca); return l.length ? [Math.min(...l.map(c => c.start)), Math.max(...l.map(end))] : [0, 0]; }
+export function syncMarca() {
+  const P = S.P, by = k => { const l = P.clips.filter(c => c.marca === k).sort((a, b) => a.start - b.start); if (l.length > 1) P.clips = P.clips.filter(c => c.marca !== k || c === l[0]); return l[0]; };
+  if (!P.mshift && !P.clips.some(c => c.marca)) return;
+  const lg = by('logo'), a = by('entrada'), z = by('cierre'), rest = P.clips.filter(c => !['logo', 'entrada', 'cierre'].includes(c.marca));
+  if (!P.clips.some(c => !c.marca)) { P.clips = P.clips.filter(c => !c.marca); P.mshift = 0; return; }
+  const want = a ? Math.max(0, a.dur - LAP) : 0; let d = want - (P.mshift || 0); if (d < 0) d = -Math.min(-d, Math.min(...rest.map(c => c.start)));
+  if (d) for (const c of rest) c.start += d; P.mshift = want; if (a) a.start = 0;
+  const e = content()[1]; if (lg) { lg.start = want; lg.dur = Math.max(.1, e - want); lg.fadeIn = a ? 0 : .3; } if (z) z.start = Math.max(0, e - LAP);
+}
 export function commit() {
+  syncMarca();
   const j = JSON.stringify(S.P);
   if (S.hist[S.hi] !== j) {
     S.hist.splice(S.hi + 1);
@@ -93,12 +107,15 @@ export function splitClip(c, t) {
 }
 // Quita el intervalo [a,b] de todas las pistas y cierra el hueco: todo sigue sincronizado.
 export function cutRange(a, b) {
+  // Entrada, logo y cierre no se cortan: syncMarca los recoloca después.
+  const fixed = S.P.clips.filter(c => ['entrada', 'logo', 'cierre'].includes(c.marca)); if (fixed.length) { a = Math.max(a, S.P.mshift || 0); S.P.clips = S.P.clips.filter(c => !fixed.includes(c)); }
   const L = b - a;
-  if (L <= 0) return;
+  if (L <= 0) { S.P.clips.push(...fixed); return; }
   for (const c of [...S.P.clips]) if (c.start < a - 1e-6 && end(c) > a + 1e-6) splitClip(c, a);
   for (const c of [...S.P.clips]) if (c.start < b - 1e-6 && end(c) > b + 1e-6) splitClip(c, b);
   S.P.clips = S.P.clips.filter(c => !(c.start >= a - EPS && end(c) <= b + EPS));
   for (const c of S.P.clips) if (c.start >= b - EPS) c.start = Math.max(0, c.start - L);
+  S.P.clips.push(...fixed);
 }
 export function prevOf(c) {
   return S.P.clips.find(k => k.track === c.track && k.id !== c.id && Math.abs(end(k) - c.start) < 0.06) || null;

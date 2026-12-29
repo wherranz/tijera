@@ -56,3 +56,10 @@ Todo funciona en el navegador, sin cuentas ni servicios externos, en las version
 ## Transcripción
 
 `js/speech.js` parte el audio por las pausas y reparte los trozos entre varios trabajadores según los núcleos y la memoria del equipo. El audio se guarda en trozos de un minuto, así que un video de varias horas no se carga entero en memoria.
+
+## Iglesia
+
+- `js/biblia.js` entiende citas escritas («1 Co 13:4-7») y dichas («primera de Corintios trece, del cuatro al siete»). `js/cards.js` dibuja versículos, nombre y portadas; `js/iglesia.js` guarda la marca y la pone en el video. `syncMarca()` en `js/model.js` mantiene la entrada, el logo y el cierre en su sitio cuando cambia el contenido.
+- `models/biblia/rv1909.bin`: Reina-Valera 1909, dominio público. Se quitaron los títulos de los salmos del primer versículo y se actualizaron las tildes («fué» → «fue», «á» → «a»).
+- `models/biblia/vbl.bin`: Versión Biblia Libre, © Jonathan Gallagher 2022, licencia [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). El texto no se cambió, solo el formato del archivo; ese archivo conserva la misma licencia.
+- Los dos textos vienen de [open-bibles](https://github.com/seven1m/open-bibles) (eBible.org) y se preparan con `pack-biblia.py`.
