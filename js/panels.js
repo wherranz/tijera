@@ -14,7 +14,10 @@ const fonts = { '': 'La del estilo', ...Object.fromEntries(Object.keys(FONTS).ma
 const live = () => A.draw(), done = () => commit();
 
 export const TABS = { medios: 'Medios', subs: 'Subtítulos', texto: 'Texto', trans: 'Transición', magia: 'Auto', clip: 'Ajustes' };
+const hold = {};                                          // no redibujar el panel donde se está escribiendo
+function quiet(where, fn) { hold[where] = true; try { fn(); commit(); } finally { hold[where] = false; } }
 export function panel(tab) {
+  if (hold.panel && $('panel').dataset.t === tab) return;
   const p = $('panel'), y = p.scrollTop, same = p.dataset.t === tab; p.dataset.t = tab;
   p.replaceChildren(...(PAN[tab] || PAN.medios)()); if (same) p.scrollTop = y;
 }
@@ -51,6 +54,7 @@ const PAN = {
         h('button', { className: 'go wide', id: 'gen', onclick: generate, disabled: !voices.length }, list.length ? 'Volver a generar desde la voz' : 'Generar desde la voz'),
         h('div', { className: 'row', style: 'margin-top:8px' }, h('button', { onclick: script }, 'Pegar guion'), h('button', { onclick: () => $('picksrt').click() }, 'Abrir SRT')));
     }
+    if (list.length && !st.busy) out.push(...textList(list));
     out.push(h('h3', {}, 'Estilo'), h('div', { className: 'grid caps3' }, Object.entries(CAPS).map(([k, s]) => h('button', { className: 'card', 'aria-pressed': cp.preset === k, title: s.n, onclick: () => { Object.assign(cp, { preset: k, color: null, active: null, font: null, upper: null }); commit(); } },
       thumb((x, w, hh) => { x.fillStyle = s.bg === '#ffffff' ? '#7a8f8a' : '#3f5a5c'; x.fillRect(0, 0, w, hh); const o = { start: 0, dur: 2, words: [{ w: 'Así', t: 0, d: .3 }, { w: 'se ve', t: .3, d: .9 }] }; drawCap(x, w, hh, o, .8, { preset: k, x: 0, y: 0, size: 3.1 / (s.size || 1) }); }, 280, 140), h('span', {}, s.n)))));
     out.push(h('h3', {}, 'Ajustes'),
@@ -62,11 +66,7 @@ const PAN = {
       check('Mayúsculas', sty.upper, v => { cp.upper = v ? 1 : 0; commit(); }));
     if (list.length) {
       if (A.ai) out.push(h('h3', {}, 'Mejorar con Claude'), h('div', { className: 'row' }, h('button', { onclick: () => rewrite('Corrige la ortografía, tildes, puntuación y palabras mal oídas. No cambies el sentido ni el número de palabras salvo que sea imprescindible.') }, 'Corregir texto'), h('button', { onclick: () => rewrite('Traduce al inglés natural y breve.') }, 'Pasar a inglés'), h('button', { onclick: () => rewrite('Traduce al español natural y breve.') }, 'Pasar a español')));
-      out.push(h('h3', {}, 'Texto'), h('p', {}, 'Escribe *así* una palabra para resaltarla.'), h('div', { id: 'segs' }, list.map((c, i) => h('div', { className: 'seg', 'data-id': c.id },
-        h('button', { title: 'Ir a este momento', onclick: () => A.seek(c.start + .01) }, fmt(c.start, 1)),
-        h('input', { value: Mo.capText(c), 'aria-label': 'Subtítulo ' + (i + 1), onchange: e => { Mo.setCapText(c, e.target.value); commit(); }, onkeydown: e => { if (e.key === 'Enter') e.target.blur(); } }),
-        h('button', { title: 'Unir con el siguiente', disabled: i === list.length - 1, onclick: () => { const n = list[i + 1]; c.words.push(...n.words.map(w => ({ ...w, t: w.t + n.start - c.start }))); c.dur = end(n) - c.start; S.P.clips = S.P.clips.filter(k => k !== n); commit(); } }, icon('merge'))))),
-        h('div', { className: 'row', style: 'margin-top:12px' }, h('button', { onclick: () => A.save(new Blob([Mo.toSRT()], { type: 'text/plain' }), 'srt.txt') }, 'Guardar SRT'), h('button', { onclick: () => { S.P.clips = S.P.clips.filter(c => c.type !== 'cap'); commit(); } }, 'Borrar todos')));
+      out.push(h('h3', {}, 'Archivo'), h('div', { className: 'row', style: 'margin-top:12px' }, h('button', { onclick: () => A.save(new Blob([Mo.toSRT()], { type: 'text/plain' }), 'srt.txt') }, 'Guardar SRT'), h('button', { onclick: () => { S.P.clips = S.P.clips.filter(c => c.type !== 'cap'); commit(); } }, 'Borrar todos')));
     }
     return out.filter(Boolean);
   },
@@ -103,13 +103,41 @@ const PAN = {
   clip: () => [],
 };
 
+// ---- Texto de los subtítulos ----
+const drop = c => { S.P.clips = S.P.clips.filter(k => k !== c); if (S.sel === c.id) S.sel = null; commit(); };
+const jump = (e, prefix, i) => { if (e.key !== 'Enter' && e.key !== 'Tab') return; const to = i + (e.shiftKey ? -1 : 1); e.preventDefault(); e.target.blur(); const n = $(prefix + to); n?.focus(); n?.select(); };
+function textList(list) {
+  const from = h('input', { id: 'rfrom', placeholder: 'Palabra mal oída', 'aria-label': 'Palabra que quieres cambiar' }), to = h('input', { id: 'rto', placeholder: 'Palabra correcta', 'aria-label': 'Palabra correcta' });
+  return [h('h3', {}, 'Corregir el texto'), h('p', {}, 'Toca una frase y escribe. Borra la palabra que sobre; las demás siguen sincronizadas. Con *asteriscos* la resaltas.'),
+    h('div', { id: 'segs' }, list.map((c, i) => h('div', { className: 'seg', 'data-id': c.id },
+      h('button', { title: 'Ir a este momento', onclick: () => A.seek(c.start + .01) }, fmt(c.start, 1)),
+      h('input', { id: 'seg-' + i, value: Mo.capText(c), 'aria-label': 'Subtítulo ' + (i + 1), onfocus: () => { A.pause(); A.seek(c.start + .01); }, onkeydown: e => jump(e, 'seg-', i),
+        onchange: e => { const k = clip(c.id); if (!k) return; if (!e.target.value.trim()) return drop(k); quiet('panel', () => Mo.setCapText(k, e.target.value)); e.target.value = Mo.capText(k); } }),
+      h('button', { title: 'Unir con el siguiente', disabled: i === list.length - 1, onclick: () => { const n = list[i + 1]; c.words.push(...n.words.map(w => ({ ...w, t: w.t + n.start - c.start }))); c.dur = end(n) - c.start; S.P.clips = S.P.clips.filter(k => k !== n); commit(); } }, icon('merge')),
+      h('button', { title: 'Borrar esta frase', onclick: () => drop(clip(c.id)) }, icon('x'))))),
+    h('h3', {}, 'Cambiar una palabra en todo el video'), h('div', { className: 'row' }, from, to),
+    h('button', { className: 'wide', id: 'rall', onclick: () => { if (!from.value.trim()) return toast('Escribe la palabra que quieres cambiar'); const n = Mo.replaceAll(from.value, to.value), gone = !to.value.trim(); if (n) commit(); toast(n ? `${gone ? 'Borrada' : 'Cambiada'} ${n} ${n === 1 ? 'vez' : 'veces'}` : 'No encontré esa palabra'); } }, 'Cambiar en todo')];
+}
+function wordList(c) {
+  return h('div', { id: 'words' }, c.words.map((w, i) => h('div', { className: 'word' },
+    h('input', { id: 'w-' + i, value: w.w, 'aria-label': 'Palabra ' + (i + 1), onfocus: () => { A.pause(); A.seek(c.start + w.t + .02); }, onkeydown: e => jump(e, 'w-', i), onchange: e => {
+      const v = e.target.value.trim().split(/\s+/).filter(Boolean); if (!v.length) return cut(c, i);
+      if (v.length === 1) quiet('props', () => { c.words[i].w = v[0]; }); else { c.words.splice(i, 1, ...Mo.spread(v.map(x => ({ w: x })), w.t, w.d)); commit(); }
+    } }),
+    h('button', { title: 'Resaltar esta palabra', 'aria-pressed': !!w.k, onclick: () => { w.k = w.k ? 0 : 1; commit(); } }, icon('star')),
+    h('button', { title: 'Borrar esta palabra', onclick: () => cut(c, i) }, icon('x')))));
+}
+function cut(c, i) { c.words.splice(i, 1); if (c.words.length) commit(); else drop(c); }
+export function editCap() { if (Mo.selClip()?.type !== 'cap') return; if (innerWidth <= 1080) A.tab('clip'); setTimeout(() => { $('w-0')?.focus(); }); }
+
 // ---- Ajustes del elemento seleccionado ----
 export function props() {
+  if (hold.props) return;
   const p = $('props'), c = Mo.selClip(), o = { live, done }, y = p.scrollTop, same = p.dataset.c === (c?.id || ''); p.dataset.c = c?.id || '';
   if (!c) { p.replaceChildren(h('h2', {}, 'Ajustes'), h('p', {}, 'Selecciona un clip para cambiar su tamaño, velocidad, volumen o color.'), h('label', { className: 'chk' }, 'Color de fondo', h('input', { type: 'color', value: S.P.bg, oninput: e => { S.P.bg = e.target.value; live(); }, onchange: done }))); return; }
   const m = c.media && Mo.mediaOf(c), k = [], set = (key, r = 1) => v => { c[key] = v; };
   k.push(h('h2', {}, c.type === 'cap' ? 'Subtítulo' : c.type === 'text' ? 'Texto' : m?.name || 'Clip'));
-  if (c.type === 'cap') k.push(h('input', { id: 'capedit', value: Mo.capText(c), 'aria-label': 'Texto del subtítulo', onchange: e => { Mo.setCapText(c, e.target.value); commit(); } }), h('p', { style: 'margin-top:10px' }, 'Escribe *así* una palabra para resaltarla.'), h('button', { className: 'wide', onclick: () => A.tab('subs') }, 'Cambiar estilo de todos'));
+  if (c.type === 'cap') k.push(h('p', {}, 'Escribe encima para cambiar una palabra o bórrala con la equis.'), wordList(c), h('button', { className: 'wide', style: 'margin-top:12px', onclick: () => A.tab('subs') }, 'Ver todas las frases'), h('button', { className: 'wide', onclick: () => drop(c) }, 'Borrar esta frase'));
   if (c.type === 'text') k.push(h('textarea', { id: 'ttl', value: c.text, rows: 3, 'aria-label': 'Texto', oninput: e => { c.text = e.target.value; live(); A.timeline(); }, onchange: done }),
     h('div', { style: 'height:10px' }), select('Estilo', c.preset, Object.fromEntries(Object.entries(TITLES).map(([a, b]) => [a, b.n])), v => { c.preset = v; c.color = c.font = null; commit(); }), select('Letra', c.font || '', fonts, v => { c.font = v || null; commit(); }),
     select('Animación', c.anim, { pop: 'Rebote', subir: 'Subir', fundido: 'Fundido', escribir: 'Máquina de escribir', ninguna: 'Ninguna' }, v => { c.anim = v; commit(); A.seek(c.start); A.play(); }),

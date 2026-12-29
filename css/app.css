@@ -37,7 +37,7 @@ label.chk,label.sel{display:flex;align-items:center;justify-content:space-betwee
 .card em{position:absolute;right:4px;top:4px;background:#000a;border-radius:4px;padding:1px 5px;font-style:normal}
 .med{position:relative}.med .x{position:absolute;left:4px;top:4px;min-height:26px;width:26px;padding:0;background:#000a;z-index:1;display:grid;place-items:center}.med .x svg{width:14px;height:14px}
 .caps3{grid-template-columns:repeat(2,minmax(0,1fr))}.caps3 canvas{aspect-ratio:2/1}
-#segs{display:grid;gap:6px}.seg{display:grid;grid-template-columns:48px minmax(0,1fr) 30px;gap:4px;align-items:center;content-visibility:auto;contain-intrinsic-size:auto 38px}
+#segs{display:grid;gap:6px;max-height:300px;overflow:auto;margin-bottom:8px}.seg{display:grid;grid-template-columns:44px minmax(0,1fr) 28px 28px;gap:3px;align-items:center;content-visibility:auto;contain-intrinsic-size:auto 38px}
 .seg button{padding:0;font-size:13px;color:var(--dim);background:none;min-height:36px}.seg.on input{border-color:var(--cap)}
 .bar{height:6px;background:var(--p3);border-radius:3px;overflow:hidden;margin:8px 0 12px}.bar i{display:block;height:100%;background:var(--hot);width:0}
 .moment{background:var(--p2);border-radius:10px;padding:12px;margin-bottom:10px}.moment b{display:block;margin-bottom:4px}.moment p{margin-bottom:8px}.moment .row{margin:0}.moment button{background:var(--p3)}
@@ -84,3 +84,4 @@ header{padding:0 8px;gap:2px}h1{font-size:0;margin:0}#name{width:auto!important;
 .lh .m2{display:none}.k u{width:16px}#panel,#props{padding:12px;border:0;border-top:1px solid var(--bg)}
 input,select,textarea{font-size:16px!important}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+#words{display:grid;gap:6px}.word{display:grid;grid-template-columns:minmax(0,1fr) 40px 40px;gap:4px}.word button{padding:0;display:grid;place-items:center}.word button[aria-pressed=true]{color:var(--hot)}.word svg{width:18px;height:18px}

@@ -141,8 +141,37 @@ export function setCapText(c, text) {
     return m ? { w: m[1] + m[2], k: 1 } : { w };
   });
   if (!list.length) { S.P.clips = S.P.clips.filter(k => k !== c); return; }
-  if (list.length === c.words.length) c.words = list.map((x, i) => ({ t: c.words[i].t, d: c.words[i].d, ...x }));
-  else c.words = spread(list, 0, c.dur);
+  c.words = retime(c.words, list, c.dur);
+}
+// Las palabras que no cambian conservan su tiempo; las nuevas ocupan el hueco de las que sustituyen.
+const plain = w => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+function retime(old, list, dur) {
+  if (old.length === list.length) return list.map((x, i) => ({ t: old[i].t, d: old[i].d, ...x }));
+  const n = old.length, m = list.length, L = Array.from({ length: n + 1 }, () => new Int32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = plain(old[i].w) === plain(list[j].w) ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0, a = 0, b = 0;
+  const flush = next => {
+    const add = list.slice(b, j), gone = old.slice(a, i); if (!add.length) return;
+    let s, e;
+    if (gone.length) { s = gone[0].t; e = gone.at(-1).t + gone.at(-1).d; }
+    else {
+      const pv = out.at(-1); s = pv ? pv.t + pv.d : 0; e = next ? next.t : dur;
+      if (e - s < .12 * add.length) { if (pv) { pv.d /= 2; s = pv.t + pv.d; } else if (next) { s = next.t; e = s + next.d / 2; next.d /= 2; next.t = e; } }
+    }
+    out.push(...spread(add, s, Math.max(.05, e - s)));
+  };
+  while (i < n || j < m) {
+    if (i < n && j < m && plain(old[i].w) === plain(list[j].w)) { const q = { ...old[i] }; flush(q); out.push({ t: q.t, d: q.d, ...list[j] }); a = ++i; b = ++j; }
+    else if (j >= m || (i < n && L[i + 1][j] >= L[i][j + 1])) i++; else j++;
+  }
+  flush(null); return out;
+}
+// Cambia una palabra o expresión en todos los subtítulos. Con «to» vacío la borra.
+export function replaceAll(from, to) {
+  const rx = new RegExp('(?<![\\p{L}\\p{N}])' + from.trim().split(/\s+/).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('\\s+') + '(?![\\p{L}\\p{N}])', 'giu');
+  let n = 0;
+  for (const c of capClips()) { const q = capText(c), r = q.replace(rx, () => { n++; return to.trim(); }); if (r !== q) setCapText(c, r.replace(/\*\*/g, '').replace(/\s+([.,;:!?…]+)(?=\s|$)/g, '$1').replace(/^[.,;:!?…\s]+/, '')); }
+  return n;
 }
 export function spread(list, start, dur) {
   const sum = list.reduce((s, x) => s + x.w.length + 2, 0);

@@ -15,7 +15,7 @@ const draw = () => { dirty = true; }, timeline = () => { tlDirty = true; };
 const A = {
   models: ['base'], ai: null, draw, timeline,
   seek(t) { player.seek(Math.max(0, Math.min(t, total()))); draw(); },
-  play() { player.play(total()).then(ui); }, pause() { player.pause(); ui(); },
+  play() { player.play(total()).then(ui); }, pause() { if (S.playing) { player.pause(); ui(); } },
   tab(t) { tab = document.body.dataset.tab = t; document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-pressed', b.dataset.t === t)); Pa.panel(t === 'clip' ? 'medios' : t); },
   trackName: t => ({ cap: 'Subtítulos', text: 'Texto', video: 'Video', audio: 'Audio' })[t.kind] + ' ' + (S.P.tracks.filter(k => k.kind === t.kind).reverse().indexOf(t) + 1),
   addMedia(m, at, track) {
@@ -112,6 +112,8 @@ $('frame').onpointerdown = e => {
   $('frame').onpointerup = $('frame').onpointercancel = () => { $('frame').onpointermove = $('frame').onpointerup = $('frame').onpointercancel = null; if (moved) commit(); };
 };
 
+$('frame').ondblclick = lanes.ondblclick = () => Pa.editCap();
+
 // ---- Línea de tiempo ----
 const X = t => left + t * zoom, T = x => (x - left) / zoom;
 const els = new Map();
@@ -189,7 +191,7 @@ function setZoom(z, cx = sc.clientWidth / 2) { const t = T(sc.scrollLeft + cx); 
 sc.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoom(zoom * Math.exp(-e.deltaY * .004), e.clientX - sc.getBoundingClientRect().left); } }, { passive: false });
 
 // ---- Interfaz ----
-function ui() { timeline(); draw(); $('undo').disabled = S.hi < 1; $('redo').disabled = S.hi >= S.hist.length - 1; $('play').replaceChildren(icon(S.playing ? 'pause' : 'play')); $('play').title = (S.playing ? 'Pausar' : 'Reproducir') + ' (espacio)'; if (document.activeElement?.id !== 'ttl') Pa.props(); if (tab === 'trans') Pa.panel('trans'); }
+function ui() { timeline(); draw(); $('undo').disabled = S.hi < 1; $('redo').disabled = S.hi >= S.hist.length - 1; $('play').replaceChildren(icon(S.playing ? 'pause' : 'play')); $('play').title = (S.playing ? 'Pausar' : 'Reproducir') + ' (espacio)'; if (!document.activeElement?.matches('#ttl, #words input')) Pa.props(); if (tab === 'trans') Pa.panel('trans'); }
 let sv; const T1 = () => { clearTimeout(sv); sv = setTimeout(async () => { try { await store.set('kv', 'project', JSON.stringify(S.P)); $('saved').textContent = 'Guardado en este dispositivo'; } catch { $('saved').textContent = 'No se guarda en este navegador'; } }, 250); };
 Mo.hooks.commit = () => { T1(); Pa.reset(); };
 Mo.hooks.change = () => { if ($('name').value !== S.P.name) $('name').value = S.P.name; if (view.dataset.r !== S.P.ratio) { view.dataset.r = S.P.ratio; size(); } ui(); if (tab !== 'trans') Pa.panel(tab === 'clip' ? 'medios' : tab); };
