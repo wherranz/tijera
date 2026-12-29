@@ -1,0 +1,55 @@
+{
+ "wasmSize": 14264838,
+ "files": {
+  "tokenizer.json": {
+   "size": 2480466,
+   "gz": false,
+   "parts": [
+    "tokenizer.json"
+   ]
+  },
+  "tokenizer_config.json": {
+   "size": 282682,
+   "gz": false,
+   "parts": [
+    "tokenizer_config.json"
+   ]
+  },
+  "config.json": {
+   "size": 2243,
+   "gz": false,
+   "parts": [
+    "config.json"
+   ]
+  },
+  "preprocessor_config.json": {
+   "size": 339,
+   "gz": false,
+   "parts": [
+    "preprocessor_config.json"
+   ]
+  },
+  "generation_config.json": {
+   "size": 3832,
+   "gz": false,
+   "parts": [
+    "generation_config.json"
+   ]
+  },
+  "onnx/encoder_model_quantized.onnx": {
+   "size": 15126451,
+   "gz": true,
+   "parts": [
+    "encoder_model_quantized.0.bin"
+   ]
+  },
+  "onnx/decoder_model_merged_quantized.onnx": {
+   "size": 35963018,
+   "gz": true,
+   "parts": [
+    "decoder_model_merged_quantized.0.bin",
+    "decoder_model_merged_quantized.1.bin"
+   ]
+  }
+ }
+}

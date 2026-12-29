@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<title>Tijera editor de video</title>
+<meta name="claude:search" content="Editor de video multipista que funciona en el navegador, parecido a CapCut y Opus Clip. Permite recortar y unir videos, separar y mover el audio, añadir transiciones, títulos, filtros y música, crear subtítulos animados palabra por palabra a partir de la voz, quitar silencios, encontrar los mejores momentos y exportar en MP4. Interfaz oscura con vista previa y línea de tiempo.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Bangers&family=Bebas+Neue&family=Instrument+Sans:wght@400;500;600;700&family=Lora:wght@700&family=Luckiest+Guy&family=Montserrat:wght@900&family=Permanent+Marker&family=Poppins:wght@800&family=Rubik:wght@800&display=swap">
+<link rel="stylesheet" href="css/app.css">
+<script type="importmap">{"imports":{"mediabunny":"./vendor/mediabunny.js","@mediabunny/aac-encoder":"./vendor/aac-encoder.js"}}</script>
+</head><body data-tab="medios">
+<header>
+  <h1><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4 8.1 15.9M14.5 14.5 20 20M8.1 8.1 12 12"/></svg>Tijera</h1>
+  <input id="name" aria-label="Nombre del proyecto" maxlength="80">
+  <span id="saved" role="status"></span>
+  <button id="undo" class="ic" title="Deshacer (Ctrl+Z)"></button><button id="redo" class="ic" title="Rehacer (Ctrl+Mayús+Z)"></button>
+  <claude-share></claude-share>
+  <button id="export" class="go">Exportar</button>
+</header>
+<nav id="tabs" aria-label="Paneles"></nav>
+<aside id="panel"></aside>
+<main id="stage">
+  <div id="frame"><canvas id="view"></canvas><div id="box" hidden><i></i></div></div>
+  <div id="transport"><select id="ratio" aria-label="Formato"></select><button id="play" class="ic" title="Reproducir (espacio)"></button><output id="clock"></output><button id="full" class="ic" title="Pantalla completa"></button></div>
+</main>
+<aside id="props"></aside>
+<section id="time" aria-label="Línea de tiempo">
+  <div id="grip" title="Arrastra para cambiar el alto"></div>
+  <div id="tools"></div>
+  <div id="scroll"><div id="ruler"><canvas></canvas></div><div id="lanes"></div><div id="head"><b></b></div></div>
+</section>
+<input id="pick" type="file" multiple accept="video/*,audio/*,image/*,.mkv,.mov" hidden><input id="picksrt" type="file" accept=".srt,.vtt,.txt" hidden>
+<dialog id="dlg"></dialog><div id="toast" role="status"></div><div id="drop" hidden>Suelta aquí tus videos, música o fotos</div>
+<script type="module" src="js/ui.js"></script>
+</body></html>

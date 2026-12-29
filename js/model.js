@@ -1,0 +1,166 @@
+// Modelo del proyecto: pistas, clips, edición e historial.
+export const RATIOS = { '9:16': [1080, 1920], '16:9': [1920, 1080], '1:1': [1080, 1080], '4:5': [1080, 1350], '3:4': [1080, 1440] };
+export const EPS = 0.04;
+let seq = Date.now() % 1e9;
+export const uid = p => p + (seq++).toString(36);
+
+export const defCaps = () => ({ preset: 'impacto', x: 0, y: 0.24, size: 1, group: 4, color: null, active: null, upper: null, font: null });
+export const newProject = () => ({
+  v: 1, name: 'Mi video', ratio: '9:16', bg: '#000000', media: [], clips: [], caps: defCaps(),
+  tracks: [
+    { id: 'c1', kind: 'cap' }, { id: 't1', kind: 'text' }, { id: 'v2', kind: 'video' }, { id: 'v1', kind: 'video' }, { id: 'a1', kind: 'audio' },
+  ],
+});
+
+// S.P es el proyecto vivo; M guarda lo que no se serializa (archivos, ondas, miniaturas).
+export const S = { P: newProject(), t: 0, playing: false, sel: null, cut: null, hist: [], hi: -1 };
+export const M = new Map();
+export const hooks = { change() {}, commit() {} };
+
+export const clip = id => S.P.clips.find(c => c.id === id);
+export const selClip = () => clip(S.sel);
+export const mediaOf = c => S.P.media.find(m => m.id === c.media);
+export const trackOf = c => S.P.tracks.find(t => t.id === c.track);
+export const end = c => c.start + c.dur;
+export const total = () => S.P.clips.reduce((m, c) => Math.max(m, end(c)), 0);
+export const onTrack = id => S.P.clips.filter(c => c.track === id).sort((a, b) => a.start - b.start);
+export const kindFor = c => (c.type === 'image' ? 'video' : c.type);
+export const srcTime = (c, t) => c.in + (t - c.start) * c.speed;
+
+export function commit() {
+  const j = JSON.stringify(S.P);
+  if (S.hist[S.hi] !== j) {
+    S.hist.splice(S.hi + 1);
+    S.hist.push(j);
+    if (S.hist.length > 80) S.hist.shift();
+    S.hi = S.hist.length - 1;
+    hooks.commit();
+  }
+  hooks.change();
+}
+export function resetHistory() { S.hist = [JSON.stringify(S.P)]; S.hi = 0; hooks.commit(); hooks.change(); }
+export function travel(d) {
+  const n = S.hi + d;
+  if (n < 0 || n >= S.hist.length) return;
+  S.hi = n; S.P = JSON.parse(S.hist[n]);
+  if (!clip(S.sel)) S.sel = null;
+  if (!clip(S.cut)) S.cut = null;
+  hooks.commit(); hooks.change();
+}
+
+const FX0 = { b: 0, c: 0, s: 0, t: 0, v: 0, f: 0 };
+export function makeClip(type, o) {
+  const base = { id: uid('k'), type, start: 0, dur: 3, in: 0, speed: 1, vol: 1, fadeIn: 0, fadeOut: 0 };
+  if (type === 'video' || type === 'image') Object.assign(base, { fit: 'cover', scale: 1, x: 0, y: 0, rot: 0, op: 1, rad: 0, flip: false, motion: 'none', fx: { ...FX0 }, trans: null, silent: false });
+  if (type === 'text') Object.assign(base, { text: 'Tu título', preset: 'limpio', x: 0, y: -0.28, scale: 1, rot: 0, anim: 'pop', color: null, font: null });
+  return Object.assign(base, o);
+}
+
+export function free(track, start, dur, skip) {
+  return !S.P.clips.some(c => c.track === track && c.id !== skip && c.start < start + dur - EPS / 2 && end(c) > start + EPS / 2);
+}
+// Coloca un clip en la pista pedida; si choca, busca otra pista libre del mismo tipo o crea una.
+export function place(c, track, start) {
+  const kind = kindFor(c);
+  c.start = Math.max(0, start);
+  if (track && S.P.tracks.find(t => t.id === track)?.kind === kind && free(track, c.start, c.dur, c.id)) { c.track = track; return; }
+  const same = S.P.tracks.filter(t => t.kind === kind);
+  const hit = (kind === 'video' ? [...same].reverse() : same).find(t => free(t.id, c.start, c.dur, c.id));
+  c.track = hit ? hit.id : addTrack(kind);
+}
+export function addTrack(kind) {
+  const id = uid(kind[0]), T = S.P.tracks;
+  const first = T.findIndex(t => t.kind === kind);
+  if (kind === 'audio' || first < 0) T.push({ id, kind }); else T.splice(first, 0, { id, kind });
+  return id;
+}
+export const mainTrack = () => S.P.tracks.filter(t => t.kind === 'video').at(-1);
+
+export function splitClip(c, t) {
+  const left = t - c.start;
+  if (left < EPS || c.dur - left < EPS) return null;
+  const r = structuredClone(c);
+  r.id = uid('k'); r.start = t; r.dur = c.dur - left; r.fadeIn = 0; r.trans = null;
+  if (c.media) r.in = c.in + left * c.speed;
+  if (c.type === 'cap') {
+    r.words = c.words.filter(w => w.t + w.d / 2 >= left).map(w => ({ ...w, t: w.t - left }));
+    c.words = c.words.filter(w => w.t + w.d / 2 < left);
+  }
+  c.dur = left; c.fadeOut = 0;
+  S.P.clips.push(r);
+  if (c.type === 'cap') S.P.clips = S.P.clips.filter(k => k.type !== 'cap' || k.words.length);
+  return r;
+}
+// Quita el intervalo [a,b] de todas las pistas y cierra el hueco: todo sigue sincronizado.
+export function cutRange(a, b) {
+  const L = b - a;
+  if (L <= 0) return;
+  for (const c of [...S.P.clips]) if (c.start < a - 1e-6 && end(c) > a + 1e-6) splitClip(c, a);
+  for (const c of [...S.P.clips]) if (c.start < b - 1e-6 && end(c) > b + 1e-6) splitClip(c, b);
+  S.P.clips = S.P.clips.filter(c => !(c.start >= a - EPS && end(c) <= b + EPS));
+  for (const c of S.P.clips) if (c.start >= b - EPS) c.start = Math.max(0, c.start - L);
+}
+export function prevOf(c) {
+  return S.P.clips.find(k => k.track === c.track && k.id !== c.id && Math.abs(end(k) - c.start) < 0.06) || null;
+}
+export function transWindow(b) {
+  if (!b.trans) return null;
+  const a = prevOf(b);
+  const d = Math.min(b.trans.dur, b.dur, a ? a.dur : 9);
+  return a ? { a, b, s: b.start - d / 2, e: b.start + d / 2, d } : { a: null, b, s: b.start, e: b.start + d, d };
+}
+
+// ---- Subtítulos ----
+export const capClips = () => S.P.clips.filter(c => c.type === 'cap').sort((a, b) => a.start - b.start);
+export const allWords = () => capClips().flatMap(c => c.words.map(w => ({ ...w, t: w.t + c.start })));
+export function setCaptions(words) {
+  const n = S.P.caps.group, groups = [];
+  let g = null;
+  for (const w of words) {
+    const last = g?.at(-1);
+    const chars = g ? g.reduce((s, x) => s + x.w.length + 1, 0) : 0;
+    if (!g || g.length >= n || w.t - (last.t + last.d) > 0.6 || /[.?!…]$/.test(last.w) || chars + w.w.length > Math.max(16, n * 8)) groups.push(g = []);
+    g.push(w);
+  }
+  let tr = S.P.tracks.find(t => t.kind === 'cap')?.id || addTrack('cap');
+  S.P.clips = S.P.clips.filter(c => c.type !== 'cap');
+  const lim = total();                                    // no alargar el video con el último subtítulo
+  groups.forEach((g, i) => {
+    const s = g[0].t, l = g.at(-1), next = groups[i + 1]?.[0].t ?? Infinity;
+    let e = l.t + l.d + 0.25;
+    if (next - e < 0.4) e = next;
+    if (lim > s + 0.1) e = Math.min(e, lim);
+    e = Math.max(s + 0.1, Math.min(e, next));
+    S.P.clips.push({ id: uid('k'), type: 'cap', track: tr, start: s, dur: e - s, words: g.map(w => ({ ...w, t: w.t - s })) });
+  });
+}
+export const capText = c => c.words.map(w => (w.k ? `*${w.w}*` : w.w)).join(' ');
+export function setCapText(c, text) {
+  const list = text.trim().split(/\s+/).filter(Boolean).map(w => {
+    const m = w.match(/^\*(.+)\*([.,;:!?…]*)$/);
+    return m ? { w: m[1] + m[2], k: 1 } : { w };
+  });
+  if (!list.length) { S.P.clips = S.P.clips.filter(k => k !== c); return; }
+  if (list.length === c.words.length) c.words = list.map((x, i) => ({ t: c.words[i].t, d: c.words[i].d, ...x }));
+  else c.words = spread(list, 0, c.dur);
+}
+export function spread(list, start, dur) {
+  const sum = list.reduce((s, x) => s + x.w.length + 2, 0);
+  let t = start;
+  return list.map(x => { const d = dur * (x.w.length + 2) / sum, r = { ...x, t, d }; t += d; return r; });
+}
+const srtT = (t, sep) => { const m = Math.round(t * 1000), p = (n, l = 2) => String(n).padStart(l, '0'); return `${p(m / 36e5 | 0)}:${p((m / 6e4 | 0) % 60)}:${p((m / 1000 | 0) % 60)}${sep}${p(m % 1000, 3)}`; };
+export const toSRT = () => capClips().map((c, i) => `${i + 1}\n${srtT(c.start, ',')} --> ${srtT(end(c), ',')}\n${c.words.map(w => w.w).join(' ')}\n`).join('\n');
+export function fromSRT(txt) {
+  const T = s => { const p = s.trim().replace(',', '.').split(':').map(Number); return p.reduce((a, b) => a * 60 + b, 0); };
+  const out = [];
+  for (const blk of txt.replace(/\r/g, '').split(/\n\s*\n/)) {
+    const m = blk.match(/([\d:.,]+)\s*-->\s*([\d:.,]+)[^\n]*\n([\s\S]+)/);
+    if (!m) continue;
+    const s = T(m[1]), e = T(m[2]);
+    const list = m[3].replace(/<[^>]+>/g, '').trim().split(/\s+/).filter(Boolean).map(w => ({ w }));
+    if (list.length && e > s) out.push(...spread(list, s, e - s));
+  }
+  return out;
+}
+export const fmt = (t, dec = 0) => { t = Math.max(0, t); const m = t / 60 | 0, s = t - m * 60; return `${m}:${dec ? s.toFixed(dec).padStart(3 + dec, '0') : String(s | 0).padStart(2, '0')}`; };

@@ -1,0 +1,197 @@
+// Importar archivos, reproducir en vivo y mezclar el audio para exportar o transcribir.
+import { Input, ALL_FORMATS, BlobSource, AudioBufferSink, CanvasSink } from 'mediabunny';
+import { S, M, uid, end, mediaOf, trackOf, srcTime, transWindow } from './model.js';
+import { envelope, plan, visuals } from './engine.js';
+
+export const PPS = 50;                                    // picos de onda por segundo
+const elt = (tag, src) => { const e = document.createElement(tag); e.preload = 'auto'; e.playsInline = true; e.src = src; return e; };
+
+export async function importFile(file) {
+  const type = file.type || '', name = file.name || 'archivo';
+  if (type.startsWith('image/')) {
+    const img = await createImageBitmap(file).catch(() => { throw Error('No pude abrir esa imagen'); });
+    const m = { id: uid('m'), name, kind: 'image', w: img.width, h: img.height, dur: 0, hasAudio: false };
+    attach(m, file); return m;
+  }
+  const input = new Input({ formats: ALL_FORMATS, source: new BlobSource(file) });
+  try {
+    const v = await input.getPrimaryVideoTrack().catch(() => null), a = await input.getPrimaryAudioTrack().catch(() => null);
+    if (!v && !a) throw 0;
+    const dur = await input.computeDuration();
+    return attach({ id: uid('m'), name, kind: v ? 'video' : 'audio', w: v ? await v.getDisplayWidth() : 0, h: v ? await v.getDisplayHeight() : 0, dur, hasAudio: !!a }, file);
+  } catch (e) { throw Error('El navegador no reconoce este formato. Prueba con MP4, MOV, WebM, MP3 o WAV'); }
+  finally { input.dispose?.(); }
+}
+export function attach(m, file) { M.set(m.id, { file, url: URL.createObjectURL(file), peaks: null, thumbs: [], prog: 0 }); return m; }
+
+// Ondas y miniaturas, en segundo plano.
+export async function analyse(m, tick) {
+  const r = M.get(m.id);
+  if (m.kind === 'image') { r.bmp = await createImageBitmap(r.file); r.thumbs = [{ t: 0, c: r.bmp }]; tick(); return; }
+  const input = r.input = new Input({ formats: ALL_FORMATS, source: new BlobSource(r.file) });
+  const v = m.kind === 'video' && await input.getPrimaryVideoTrack(), a = m.hasAudio && await input.getPrimaryAudioTrack();
+  r.v = v && await v.canDecode().catch(() => false) ? v : null;
+  r.a = a && await a.canDecode().catch(() => false) ? a : null;
+  const film = async () => {
+    if (!r.v) return;
+    const n = Math.min(60, Math.max(2, Math.ceil(m.dur / 1.5))), ts = Array.from({ length: n }, (_, i) => (i + .5) * m.dur / n);
+    let i = 0;
+    for await (const w of new CanvasSink(r.v, { height: 96, width: Math.max(2, Math.round(96 * m.w / m.h)), fit: 'fill' }).canvasesAtTimestamps(ts)) { if (w) r.thumbs.push({ t: ts[i], c: w.canvas }); i++; if (i % 4 === 0 || i === n) tick(); }
+  };
+  const wave = async () => {
+    if (!r.a) return;
+    const pk = new Uint8Array(Math.ceil(m.dur * PPS) + 2); r.peaks = pk; let last = 0;
+    for await (const { buffer, timestamp } of new AudioBufferSink(r.a).buffers()) {
+      const d = buffer.getChannelData(0), sr = buffer.sampleRate;
+      for (let i = 0; i < d.length; i += 4) { const k = (timestamp + i / sr) * PPS | 0, q = Math.min(255, Math.abs(d[i]) * 255); if (k >= 0 && k < pk.length && q > pk[k]) pk[k] = q; }
+      r.prog = Math.min(1, timestamp / m.dur);
+      if (performance.now() - last > 250) { last = performance.now(); tick(); }
+    }
+    r.prog = 1; tick();
+  };
+  await Promise.all([film().catch(console.warn), wave().catch(console.warn)]);
+}
+
+// ---- Audio: qué suena y con qué ganancia ----
+export function audible(c) {
+  const m = c.media && mediaOf(c); if (!m || !m.hasAudio || trackOf(c)?.mute) return false;
+  return c.type === 'audio' || (c.type === 'video' && !c.silent);
+}
+// Tramo sonoro del clip, estirado en las transiciones para que las voces se crucen.
+export function span(c) {
+  let s = c.start, e = end(c), fi = 0, fo = 0;
+  if (c.type === 'video') {
+    const w = transWindow(c); if (w) { s = w.s; fi = w.d; }
+    for (const k of S.P.clips) if (k.trans && k.track === c.track && k !== c) { const q = transWindow(k); if (q.a === c) { e = q.e; fo = q.d; } }
+  }
+  const m = mediaOf(c);
+  return { s: Math.max(s, c.start - c.in / c.speed), e: Math.min(e, c.start + (m.dur - c.in) / c.speed), s0: s, e0: e, fi, fo };
+}
+export function gainAt(c, t, sp) {
+  if (t < sp.s || t >= sp.e) return 0;
+  let g = c.vol * envelope(c, Math.max(c.start, Math.min(end(c), t)));
+  if (sp.fi && t < sp.s0 + sp.fi) g *= Math.sin((t - sp.s0) / sp.fi * Math.PI / 2);
+  if (sp.fo && t > sp.e0 - sp.fo) g *= Math.sin(Math.max(0, sp.e0 - t) / sp.fo * Math.PI / 2);
+  return Math.max(0, g);
+}
+
+// ---- Reproductor ----
+let ac = null, t0 = 0, c0 = 0;
+const pool = new Map();
+export const player = {
+  onframe() {},
+  now() { return S.playing ? t0 + (ac && ac.state === 'running' ? ac.currentTime - c0 : (performance.now() - this.p0) / 1000) : S.t; },
+  async play(limit) {
+    if (S.playing) return;
+    if (!ac) { try { ac = new AudioContext(); } catch { ac = null; } }
+    if (ac?.state !== 'running') await Promise.race([ac?.resume().catch(() => {}), new Promise(r => setTimeout(r, 300))]);
+    if (S.t >= limit - .05) S.t = 0;
+    t0 = S.t; c0 = ac?.currentTime || 0; this.p0 = performance.now(); S.playing = true;
+  },
+  pause() { if (!S.playing) return; S.t = this.now(); S.playing = false; for (const p of pool.values()) p.el.pause(); },
+  seek(t) { S.t = Math.max(0, t); if (S.playing) { t0 = S.t; c0 = ac?.currentTime || 0; this.p0 = performance.now(); } },
+  clear() { for (const [id] of pool) drop(id); },
+};
+function drop(id) { const p = pool.get(id); if (!p) return; p.el.pause(); p.src?.disconnect(); p.g?.disconnect(); p.el.removeAttribute('src'); p.el.load(); pool.delete(id); }
+function need(c) {
+  let p = pool.get(c.id);
+  if (p && p.media !== c.media) { drop(c.id); p = null; }
+  if (!p) {
+    const el = elt(c.type === 'audio' ? 'audio' : 'video', M.get(c.media).url);
+    p = { el, media: c.media }; pool.set(c.id, p);
+    el.onseeked = el.onloadeddata = () => player.onframe();
+  }
+  if (ac && !p.src) { try { p.src = ac.createMediaElementSource(p.el); p.g = ac.createGain(); p.g.gain.value = 0; p.src.connect(p.g).connect(ac.destination); } catch { p.src = null; } }
+  return p;
+}
+export function sync(t, ops) {
+  const vis = new Set(visuals(ops)), keep = new Set();
+  for (const c of S.P.clips) {
+    if (!c.media || c.type === 'image' || !M.has(c.media)) continue;
+    const m = mediaOf(c), au = audible(c), sp = span(c), near = t > sp.s0 - 2.5 && t < sp.e0 + .3;
+    if (!vis.has(c) && !(near && (au || c.type === 'video'))) continue;
+    keep.add(c.id);
+    const p = need(c), el = p.el, on = vis.has(c) || (au && t >= sp.s && t < sp.e);
+    const raw = srcTime(c, on ? t : Math.max(t, sp.s0)), want = Math.max(0, Math.min(m.dur - .03, raw)), hold = raw < 0 || raw > m.dur - .03;
+    const g = on && S.playing && au ? gainAt(c, t, sp) : 0;
+    if (p.g) p.g.gain.setTargetAtTime(g, ac.currentTime, .012); else { el.volume = Math.min(1, g); el.muted = !g; }
+    const off = el.currentTime - want;
+    if (S.playing && on && !hold) {
+      if (el.paused) { if (Math.abs(off) > .08) el.currentTime = want; el.play().catch(() => {}); }
+      else if (Math.abs(off) > .22 && !el.seeking) el.currentTime = want + .04;
+      const r = Math.max(.0625, Math.min(16, c.speed * (Math.abs(off) > .05 ? 1 - Math.sign(off) * .06 : 1)));
+      if (Math.abs(el.playbackRate - r) > .001) el.playbackRate = r;
+    } else { if (!el.paused) el.pause(); if (Math.abs(off) > .012 && !el.seeking) el.currentTime = want; }
+  }
+  for (const id of [...pool.keys()]) if (!keep.has(id)) drop(id);
+}
+export function liveSource(c) {
+  const r = M.get(c.media); if (!r) return null;
+  if (c.type === 'image') return r.bmp && { w: r.bmp.width, h: r.bmp.height, draw: (x, a, b, w, h) => x.drawImage(r.bmp, a, b, w, h) };
+  const el = pool.get(c.id)?.el;
+  if (!el || el.readyState < 2) { const k = r.thumbs.reduce((b, q) => (!b || Math.abs(q.t - c.in) < Math.abs(b.t - c.in) ? q : b), null); return k && { w: k.c.width, h: k.c.height, draw: (x, a, b, w, h) => x.drawImage(k.c, a, b, w, h) }; }
+  return { w: el.videoWidth, h: el.videoHeight, draw: (x, a, b, w, h) => x.drawImage(el, a, b, w, h) };
+}
+
+// ---- Mezcla sin conexión ----
+class Fifo {                                              // cola de muestras estéreo con posición absoluta
+  constructor(pull) { this.pull = pull; this.ch = [new Float32Array(1 << 16), new Float32Array(1 << 16)]; this.base = 0; this.len = 0; this.done = false; }
+  push(L, R) { const n = L.length; if (this.len + n > this.ch[0].length) this.ch = this.ch.map(o => { const b = new Float32Array((this.len + n) * 2); b.set(o.subarray(0, this.len)); return b; }); this.ch[0].set(L, this.len); this.ch[1].set(R, this.len); this.len += n; }
+  async until(i) { while (!this.done && this.base + this.len < i) if (!(await this.pull(this))) this.done = true; }
+  at(c, i) { i -= this.base; return i >= 0 && i < this.len ? this.ch[c][i] : 0; }
+  forget(i) { const k = Math.min(this.len, i - this.base); if (k > 1 << 15) { for (const c of this.ch) c.copyWithin(0, k, this.len); this.base += k; this.len -= k; } }
+}
+class Reader {                                            // lee un clip a la frecuencia de salida, con velocidad sin cambiar el tono
+  constructor(c, from, rate) {
+    const r = M.get(c.media), it = new AudioBufferSink(r.a).buffers(from); let pos = null;
+    this.rate = rate; this.speed = c.speed; this.p = 0; this.out = 0;
+    this.f = new Fifo(async f => {
+      const { value, done } = await it.next(); if (done) return false;
+      const b = value.buffer, k = b.sampleRate / rate, L = b.getChannelData(0), R = b.numberOfChannels > 1 ? b.getChannelData(1) : L;
+      const off = (value.timestamp - from) * rate; if (pos === null) { pos = Math.max(0, Math.ceil(off)); if (pos) f.push(new Float32Array(pos), new Float32Array(pos)); }
+      const last = Math.floor(off + (b.length - 1) / k), n = last - pos + 1; if (n <= 0) return true;
+      const a = new Float32Array(n), z = new Float32Array(n), avg = Math.max(1, Math.round(k));
+      for (let i = 0; i < n; i++) {
+        const q = (pos + i - off) * k, j = Math.floor(q), fr = q - j;
+        if (avg > 1) { let s = 0, w = 0; for (let u = 0; u < avg; u++) { const v = Math.min(b.length - 1, Math.max(0, j + u)); s += L[v]; w += R[v]; } a[i] = s / avg; z[i] = w / avg; }
+        else { const v = Math.max(0, j), n1 = Math.min(b.length - 1, v + 1); a[i] = L[v] + (L[n1] - L[v]) * fr; z[i] = R[v] + (R[n1] - R[v]) * fr; }
+      }
+      pos = last + 1; f.push(a, z); return true;
+    });
+    this.close = () => it.return?.();
+    if (Math.abs(c.speed - 1) > .001) { this.H = Math.round(rate * .025); this.W = Math.round(rate * .012); this.prev = 0; this.pos = 0; this.q = new Fifo(() => this.stretch()); }
+  }
+  async stretch() {                                       // WSOLA
+    const { f, H, W } = this; await f.until(Math.max(Math.ceil(this.pos) + W, this.prev + H) + 2 * H);
+    if (f.done && this.pos > f.base + f.len) return false;
+    let best = Math.round(this.pos), top = -Infinity; const tail = this.prev + H;
+    if (this.pos > 0) for (let k = -W; k <= W; k += 3) { const s = Math.round(this.pos) + k; if (s < 0) continue; let v = 0; for (let j = 0; j < H; j += 6) v += f.at(0, s + j) * f.at(0, tail + j); if (v > top) { top = v; best = s; } }
+    const o = [new Float32Array(H), new Float32Array(H)];
+    for (let c = 0; c < 2; c++) for (let j = 0; j < H; j++) { const w = this.pos > 0 ? j / H : 1; o[c][j] = f.at(c, best + j) * w + f.at(c, tail + j) * (1 - w); }
+    this.prev = best; this.pos += H * this.speed; this.q.push(...o); f.forget(Math.min(best, Math.floor(this.pos)) - W - H); return true;
+  }
+  async read(n) { const q = this.q || this.f; await q.until(this.p + n); const s = this.p; this.p += n; return { l: i => q.at(0, s + i), r: i => q.at(1, s + i), end: () => q.forget(this.p) }; }
+}
+export async function* mix(dur, rate, only) {
+  const cl = S.P.clips.filter(c => audible(c) && M.get(c.media)?.a && (!only || only(c))).map(c => ({ c, sp: span(c), rd: null }));
+  const N = rate, tot = Math.ceil(dur * rate);
+  for (let p = 0; p < tot; p += N) {
+    const n = Math.min(N, tot - p), L = new Float32Array(n), R = new Float32Array(n);
+    for (const k of cl) {
+      const a = Math.max(p, Math.round(k.sp.s * rate)), b = Math.min(p + n, Math.round(k.sp.e * rate));
+      if (b <= a) { if (k.rd && p > k.sp.e * rate) { k.rd.close(); k.rd = null; } continue; }
+      k.rd ||= new Reader(k.c, Math.max(0, srcTime(k.c, k.sp.s)), rate);
+      const d = await k.rd.read(b - a); let g = 0;
+      for (let i = 0; i < b - a; i++) { if (i % 64 === 0) g = gainAt(k.c, (a + i) / rate, k.sp); L[a - p + i] += d.l(i) * g; R[a - p + i] += d.r(i) * g; }
+      d.end();
+    }
+    for (const c of [L, R]) for (let i = 0; i < n; i++) { const v = c[i]; if (v > .9 || v < -.9) c[i] = Math.sign(v) * (.9 + .1 * Math.tanh((Math.abs(v) - .9) * 10)); }
+    yield { t: p / rate, L, R };
+  }
+  for (const k of cl) k.rd?.close();
+}
+export async function mono16k(dur, only, prog) {
+  const o = new Float32Array(Math.ceil(dur * 16000));
+  for await (const { t, L, R } of mix(dur, 16000, only)) { const p = Math.round(t * 16000); for (let i = 0; i < L.length; i++) o[p + i] = (L[i] + R[i]) / 2; prog?.(t / dur); }
+  return o;
+}
