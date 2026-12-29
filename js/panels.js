@@ -61,7 +61,7 @@ const PAN = {
         h('button', { className: 'go wide', id: 'gen', onclick: generate, disabled: !voices.length }, list.length ? 'Volver a generar desde la voz' : 'Generar desde la voz'),
         h('div', { className: 'row', style: 'margin-top:8px' }, h('button', { onclick: script }, 'Pegar guion'), h('button', { onclick: () => $('picksrt').click() }, 'Abrir SRT')));
     }
-    out.push(h('h3', {}, 'Estilo'), h('div', { className: 'grid caps3' }, Object.entries(CAPS).map(([k, s]) => h('button', { className: 'card', 'aria-pressed': cp.preset === k, title: s.n, onclick: () => { Object.assign(cp, { preset: k, color: null, active: null, font: null, upper: null }); commit(); } },
+    out.push(h('h3', {}, 'Estilo'), h('div', { className: 'grid caps3' }, Object.entries(CAPS).map(([k, s]) => h('button', { className: 'card', 'aria-pressed': cp.preset === k, title: s.n, onclick: () => { Object.assign(cp, { preset: k, color: null, active: null, font: null, upper: null , ...(k === 'mensaje' && cp.y === .24 ? { y: .337 } : {}) }); commit(); } },
       thumb((x, w, hh) => { x.fillStyle = s.bg === '#ffffff' ? '#7a8f8a' : '#3f5a5c'; x.fillRect(0, 0, w, hh); const o = { start: 0, dur: 2, words: [{ w: 'Así', t: 0, d: .3 }, { w: 'se ve', t: .3, d: .9 }] }; drawCap(x, w, hh, o, .8, { preset: k, x: 0, y: 0, size: 3.1 / (s.size || 1) }); }, 280, 140), h('span', {}, s.n)))));
     out.push(h('h3', {}, 'Ajustes'),
       slider('Tamaño', () => cp.size, v => { cp.size = v; }, { min: .5, max: 2, live, done }),

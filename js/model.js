@@ -4,7 +4,7 @@ export const EPS = 0.04;
 let seq = Date.now() % 1e9;
 export const uid = p => p + (seq++).toString(36) + Math.random().toString(36).slice(2, 6);
 
-export const defCaps = () => ({ preset: 'impacto', x: 0, y: 0.24, size: 1, group: 4, color: null, active: null, upper: null, font: null });
+export const defCaps = () => ({ preset: 'mensaje', x: 0, y: 0.337, size: 1, group: 4, color: null, active: null, upper: null, font: null });
 export const newProject = () => ({
   v: 1, name: 'Mi video', ratio: '9:16', bg: '#000000', media: [], clips: [], caps: defCaps(),
   tracks: [

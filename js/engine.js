@@ -3,8 +3,10 @@ import { S, end, srcTime, transWindow, onTrack } from './model.js';
 import { TRANS } from './transitions.js';
 import { panes, cropAt } from './layout.js';
 
-export const FONTS = { 'Montserrat': 900, 'Anton': 400, 'Poppins': 800, 'Bebas Neue': 400, 'Archivo Black': 400, 'Luckiest Guy': 400, 'Bangers': 400, 'Permanent Marker': 400, 'Lora': 700, 'Rubik': 800 };
+export const FONTS = { 'Oswald': 700, 'Montserrat': 900, 'Anton': 400, 'Poppins': 800, 'Bebas Neue': 400, 'Archivo Black': 400, 'Luckiest Guy': 400, 'Bangers': 400, 'Permanent Marker': 400, 'Lora': 700, 'Rubik': 800 };
 export const CAPS = {
+  // La palabra que suena crece y empuja a las demás; todas comparten la línea base.
+  mensaje:  { n: 'Mensaje', font: 'Oswald', upper: 1, color: '#ffffff', active: '#2a5dc3', stroke: '#000000', sw: .15, soft: 1, mode: 'color', grow: 1.32, size: .667, gap: .24, lh: 1.51, base: .405, max: .8 },
   impacto:  { n: 'Impacto', font: 'Montserrat', upper: 1, color: '#ffffff', active: '#ffe14d', stroke: '#000000', sw: .16, mode: 'color', pop: 1 },
   caja:     { n: 'Caja', font: 'Poppins', upper: 0, color: '#ffffff', active: '#e8362b', stroke: '#000000', sw: .08, mode: 'box' },
   karaoke:  { n: 'Karaoke', font: 'Montserrat', upper: 1, color: '#ffffff', active: '#39e08a', stroke: '#000000', sw: .14, mode: 'karaoke' },
@@ -149,8 +151,11 @@ function wrap(x, words, max, gap) {
   return lines.filter(l => l.length).map(l => ({ l, w: l.reduce((a, o) => a + o.m, 0) + gap * (l.length - 1) }));
 }
 function glyphs(x, st, s, X, Y, px, color) {
+  if (st.soft) { x.shadowColor = 'rgba(0,0,0,.85)'; x.shadowBlur = px * .26; x.shadowOffsetX = px * .045; x.shadowOffsetY = px * .06; }
   if (st.stroke && st.sw) { x.lineJoin = 'round'; x.lineWidth = px * st.sw; x.strokeStyle = st.stroke; x.strokeText(s, X, Y); }
+  if (st.soft) { x.shadowColor = 'transparent'; x.shadowBlur = x.shadowOffsetX = x.shadowOffsetY = 0; }
   if (st.glow) { x.shadowColor = color === '#ffffff' ? '#ffffffb0' : color; x.shadowBlur = px * .45; }
+  else if (st.soft) { /* la sombra va detrás del contorno */ }
   else if (st.shadow || st.stroke) { x.shadowColor = 'rgba(0,0,0,.65)'; x.shadowBlur = px * .14; x.shadowOffsetY = px * .05; }
   x.fillStyle = color; x.fillText(s, X, Y);
   x.shadowColor = 'transparent'; x.shadowBlur = 0; x.shadowOffsetY = 0;
@@ -162,14 +167,15 @@ export function drawCap(x, W, H, c, t, cp) {
   x.save(); x.font = font(st, px); x.textBaseline = 'alphabetic';
   let ai = -1; c.words.forEach((w, i) => { if (now >= w.t - .02) ai = i; });
   const words = c.words.map((w, i) => ({ s: st.upper ? w.w.toLocaleUpperCase('es') : w.w, i, k: w.k, t: w.t }));
-  const gap = px * .36, lh = px * 1.22, lines = wrap(x, words, W * .86, gap);
+  const gap = px * (st.gap || .36), lh = px * (st.lh || 1.22), base = st.base || .35, wide = Math.max(0, ...words.map(o => x.measureText(o.s).width)) * ((st.grow || 1) - 1), lines = wrap(x, words, W * (st.max || .86) - wide, gap);
+  if (st.grow) for (const l of lines) for (const o of l.l) { const nx = words[o.i + 1], up = clamp((now - o.t) / .1, 0, 1), dn = nx ? clamp((now - nx.t) / .1, 0, 1) : 0; o.z = 1 + (st.grow - 1) * (o.i <= ai ? Math.max(0, up - dn) : 0); l.w += o.m * (o.z - 1); o.m *= o.z; }
   const bw = Math.max(...lines.map(l => l.w)), bh = lines.length * lh, cx = W / 2 + cp.x * W, cy = H / 2 + cp.y * H;
   const inP = clamp(now / .14, 0, 1);
   x.translate(cx, cy);
   if (st.pop) { const s = .86 + .14 * (1 - (1 - inP) ** 3); x.scale(s, s); }
   if (st.bg) { x.fillStyle = st.bg; const pd = px * .32; for (const [i, l] of lines.entries()) { rrect(x, -l.w / 2 - pd, -bh / 2 + i * lh - px * .04, l.w + pd * 2, lh + px * .08, px * .22); x.fill(); } }
   lines.forEach((ln, li) => {
-    let X = -ln.w / 2; const Y = -bh / 2 + li * lh + lh * .5 + px * .35;
+    let X = -ln.w / 2; const Y = -bh / 2 + li * lh + lh * .5 + px * base;
     for (const o of ln.l) {
       const act = o.i === ai, past = o.i <= ai;
       if (st.mode === 'reveal' && !past) { X += o.m + gap; continue; }
@@ -177,6 +183,7 @@ export function drawCap(x, W, H, c, t, cp) {
       if ((st.mode === 'color' && act) || (st.mode === 'karaoke' && past)) col = st.active;
       if (st.mode === 'reveal' || (st.pop && act)) { const q = clamp((now - o.t) / .13, 0, 1); s = st.mode === 'reveal' ? 1.35 - .35 * q : 1 + .1 * q; }
       if (st.mode === 'box' && act) { x.fillStyle = st.active; rrect(x, X - px * .16, Y - px * .88, o.m + px * .32, px * 1.16, px * .2); x.fill(); col = st.color; }
+      if (o.z) { x.save(); x.translate(X, Y); x.scale(o.z, o.z); glyphs(x, st, o.s, 0, 0, px, col); x.restore(); X += o.m + gap; continue; }
       x.save(); x.translate(X + o.m / 2, Y - px * .35); x.scale(s, s); glyphs(x, st, o.s, -o.m / 2, px * .35, px, col); x.restore();
       X += o.m + gap;
     }
