@@ -5,7 +5,7 @@
    "size": 2480466,
    "gz": false,
    "parts": [
-    "tokenizer.json"
+    "../base/tokenizer.json"
    ]
   },
   "tokenizer_config.json": {
