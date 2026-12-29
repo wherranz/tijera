@@ -42,7 +42,7 @@ const inUse = async () => { const u = new Set(S.P.media.map(m => m.id)); for (co
 // Al abrir, y solo si no hay otra pestaña con Tijera, se quitan los archivos que ya no usa ningún proyecto.
 export async function sweep() {
   if (!navigator.locks) return;
-  await navigator.locks.request('tijera', { ifAvailable: true }, async l => { if (!l) return; const u = await inUse(); for (const k of await store.keys('files')) if (!u.has(String(k).split(':')[0])) await store.del('files', k); });
+  await navigator.locks.request('tijera', { ifAvailable: true }, async l => { if (!l) return; const u = await inUse(); for (const k of await store.keys('files')) if (!String(k).startsWith('marca:') && !u.has(String(k).split(':')[0])) await store.del('files', k); });
   navigator.locks.request('tijera', { mode: 'shared' }, () => new Promise(() => {})).catch(() => {});
 }
 async function remove(id) {

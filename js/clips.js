@@ -16,7 +16,7 @@ export const forget = () => { st.list = null; };
 // Los tiempos se guardan sin contar la entrada de la iglesia, que puede ponerse o quitarse después.
 const off = () => S.P.mshift || 0, stop = () => Math.max(0, Mo.content()[1] - off());
 const sig = () => JSON.stringify(S.P.clips.filter(c => !c.marca && (c.type === 'video' || c.type === 'audio')).map(c => [(c.start - off()).toFixed(2), c.dur.toFixed(2)]).sort());
-const wide = () => { const m = Mo.mediaOf(S.P.clips.find(c => c.type === 'video') || {}), [w, hh] = Mo.RATIOS[st.ratio]; return m ? m.w / m.h > w / hh * 1.05 : false; };
+const wide = () => { const m = Mo.mediaOf(S.P.clips.find(c => c.type === 'video' && !c.marca) || {}), [w, hh] = Mo.RATIOS[st.ratio]; return m ? m.w / m.h > w / hh * 1.05 : false; };
 
 function search() {
   const [, lo, hi] = LEN[st.len], o = off(); st.sig = sig();
@@ -31,7 +31,7 @@ async function carve(m, { ratio, title }) {
   if (mk) await apply(true); else commit(); A.tidy();
 }
 // Con dos personas en paneles, el título va en la unión para no tapar a ninguna.
-function seam() { const v = S.P.clips.find(c => c.type === 'video' && c.lay), c = S.P.clips.find(c => c.type === 'text' && c.preset === 'gancho' && c.scale === .7); if (v && c && (v.lay.crops || []).length === 2 && S.P.ratio === '9:16') c.y = 0; }
+function seam() { const v = S.P.clips.find(c => c.type === 'video' && c.lay && !c.marca), c = S.P.clips.find(c => c.type === 'text' && c.preset === 'gancho' && c.scale === .7); if (v && c && (v.lay.crops || []).length === 2 && S.P.ratio === '9:16') c.y = 0; }
 async function use(m) { A.pause(); S.sel = S.cut = null; await carve(m, { ratio: st.ratio, title: st.title }); st.list = null; A.seek(0); commit(); A.fit(); toast('Fragmento listo. Con Deshacer vuelves al video completo.', 5000); }
 
 // Recorre los elegidos sobre una copia del proyecto. Mientras tanto no se guarda nada: al terminar todo queda como estaba.
@@ -52,7 +52,7 @@ async function asProjects(frame) {
     const names = new Set((await projects()).map(p => p.name));
     await each(L, frame, j.signal, (i, p, t) => j.set((i + p) / L.length, `Clip ${i + 1} de ${L.length}. ${t}…`), async (m, i) => {
       const P = S.P, use = new Set(P.clips.flatMap(c => [c.media, c.logo, c.fondo?.media])); P.media = P.media.filter(q => use.has(q.id)); let s = clean(m.titulo), b = s, k = 1; while (names.has(s)) s = `${b} (${++k})`; names.add(s); P.name = s;
-      const c = P.clips.find(c => c.type === 'video'); let img = null; try { const g = await grab(Mo.mediaOf(c), c.in + .5), v = h('canvas', { width: 240, height: 180 }), x = v.getContext('2d'), r = Math.min(240 / g.width, 180 / g.height); x.fillStyle = '#111'; x.fillRect(0, 0, 240, 180); x.drawImage(g, (240 - g.width * r) / 2, (180 - g.height * r) / 2, g.width * r, g.height * r); img = v.toDataURL('image/jpeg', .7); } catch { }
+      const c = P.clips.find(c => c.type === 'video' && !c.marca) || P.clips.find(c => c.type === 'video'); let img = null; try { const g = await grab(Mo.mediaOf(c), c.in + .5), v = h('canvas', { width: 240, height: 180 }), x = v.getContext('2d'), r = Math.min(240 / g.width, 180 / g.height); x.fillStyle = '#111'; x.fillRect(0, 0, 240, 180); x.drawImage(g, (240 - g.width * r) / 2, (180 - g.height * r) / 2, g.width * r, g.height * r); img = v.toDataURL('image/jpeg', .7); } catch { }
       const id = newId(); await store.set('kv', 'm:' + id, { name: s, at: Date.now() - i, dur: total(), ratio: P.ratio, img }); await store.set('kv', 'p:' + id, JSON.stringify(P)); n++; j.set((i + 1) / L.length, `${i + 1} de ${L.length}`);
     });
     await A.projects(); toast(`${n} ${n === 1 ? 'proyecto creado' : 'proyectos creados'}. El video completo sigue en el suyo.`, 5000);
@@ -77,7 +77,7 @@ async function exportAll(frame, o) {
   d.onclose = () => { d.classList.remove('projs'); d.onclose = null; url.forEach(u => URL.revokeObjectURL(u)); };
 }
 async function askExport(frame) {
-  A.pause(); await A.voiceReady(); const o = await startOpts(), L = chosen(), secs = L.reduce((s, m) => s + m.fin - m.inicio, 0) + (hasMarca() ? L.length * 6 : 0);
+  A.pause(); await A.voiceReady(); const o = await startOpts(), L = chosen(), secs = L.reduce((s, m) => s + m.fin - m.inicio, 0) + L.length * S.P.clips.reduce((s, c) => s + (['entrada', 'cierre'].includes(c.marca) ? c.dur : 0), 0);
   dialog(h('h2', {}, L.length === 1 ? 'Exportar 1 clip' : `Exportar ${L.length} clips`), h('p', {}, `Formato ${st.ratio}, ${fmt(secs)} en total.`), ...outFields(o, secs, st.ratio), h('div', { className: 'row', style: 'margin-top:16px' }, h('button', { onclick: closeDlg }, 'Cancelar'), h('button', { className: 'go', id: 'doclips', onclick: () => exportAll(frame, o) }, L.length === 1 ? 'Crear clip' : 'Crear clips')));
 }
 // Resolución, fotogramas y calidad, con lo que pesará el resultado. Lo usan las dos ventanas de exportar.

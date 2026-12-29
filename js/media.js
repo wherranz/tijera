@@ -105,6 +105,13 @@ function talking(r) {
   const H = new Uint32Array(256); let n = 0; for (const v of p) if (v > 1) { H[v]++; n++; } const at = f => { let s = 0; for (let i = 0; i < 256; i++) if ((s += H[i]) >= n * f) return i; return 255; };
   const hi = at(.95), thr = Math.max(5, Math.min(hi * .4, Math.max(at(.15) * 1.8, hi * .14))), a = Uint8Array.from(p, v => (v > thr ? 1 : 0)); talk.set(p, { a, prog: r.prog }); return a;
 }
+// El trozo callado más largo dentro de una pausa del texto, según la onda. Null si ahí no hay un silencio claro.
+export function quiet(a, b) {
+  const v = S.P.clips.filter(c => !c.marca && audible(c) && c.start < b && end(c) > a), sp = v.filter(c => mediaOf(c)?.kind === 'video'), use = (sp.length ? sp : v).map(c => [c, M.get(c.media) && talking(M.get(c.media))]);
+  if (!use.length || use.some(([, p]) => !p)) return null; let best = null, s = null;
+  for (let t = a; t <= b + .001; t += .02) { const on = t >= b || use.some(([c, p]) => t >= c.start && t < end(c) && p[srcTime(c, t) * PPS | 0]); if (!on) s ??= t; else if (s != null) { if (!best || t - s > best[1] - best[0]) best = [s, t]; s = null; } }
+  return best && best[1] - best[0] > .22 ? [best[0] + .07, best[1] - .07] : null;
+}
 const DR = 20; let curve = null, made = 0;
 export function duckBuild() {
   made = performance.now(); if (!S.P.clips.some(c => c.duck)) { curve = null; return; }

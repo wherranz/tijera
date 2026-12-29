@@ -108,4 +108,5 @@ export async function makeHD(m, { kind, force, goal, onprog, signal }) {
 // Pasa los clips de un archivo a otro; off es dónde empieza el nuevo dentro del viejo.
 export function swapMedia(from, to, off) {
   for (const c of S.P.clips) if (c.media === from && c.type === 'video') { c.media = to; for (const k of c.kf || []) k.t -= off; c.in = Math.max(0, c.in - off); for (const q of c.lay?.crops || []) for (const k of q.k || []) k.t -= off; }
+  for (const w of S.P.extra || []) if (w.m === from) { w.m = to; w.t -= off; }
 }

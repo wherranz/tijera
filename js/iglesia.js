@@ -7,8 +7,11 @@ const { S, M, commit, end, total, fmt } = Mo;
 let A, redraw; export const setChurch = (a, r) => { A = a; redraw = r; };
 const st = { ref: '', txt: '', ver: 'vbl', key: '', found: null, busy: false, err: '' };
 let marca = null;
-const base = () => ({ iglesia: '', predicador: '', cargo: '', web: '', color: '#16233f', logo: null, on: { logo: true, nombre: true, entrada: true, cierre: true }, esquina: 'der', auto: false });
-export async function loadMarca() { try { marca = { ...base(), ...await store.get('kv', 'marca') }; } catch { marca = base(); } try { st.ver = localStorage.getItem('tijera-biblia') || st.ver; } catch { } if (!BIBLES[st.ver]) st.ver = 'vbl'; }
+const base = () => ({ iglesia: '', predicador: '', cargo: '', web: '', color: '#16233f', logo: null, on: { logo: true, nombre: true, entrada: true, cierre: true }, esquina: 'der', auto: false, own: {} });
+// Entrada y cierre propios: el archivo va aparte ('marca:entrada', 'marca:cierre') y en la ficha solo quedan su nombre y su tamaño.
+const mem = {}, ownFile = async k => mem[k] ||= await store.get('files', 'marca:' + k).catch(() => null);
+export const ready = () => !!(marca && (marca.logo || marca.iglesia || marca.predicador || marca.own.entrada || marca.own.cierre));
+export async function loadMarca() { try { marca = { ...base(), ...await store.get('kv', 'marca') }; marca.own ||= {}; } catch { marca = base(); } try { st.ver = localStorage.getItem('tijera-biblia') || st.ver; } catch { } if (!BIBLES[st.ver]) st.ver = 'vbl'; }
 const keep = () => store.set('kv', 'marca', marca).catch(e => { console.warn(e); toast('Este navegador no pudo guardar los datos de tu iglesia.', 6000); });
 
 // ---- Versículos ----
@@ -49,12 +52,17 @@ const same = (m, l) => m.marca === `${l.name}|${l.size}` && M.has(m.id);
 export function strip() { S.P.clips = S.P.clips.filter(c => !c.marca); Mo.syncMarca(); A.tidy(); }
 export async function apply(quiet) {
   const b = marca; if (!S.P.clips.some(c => !c.marca)) return toast('Añade primero un video');
-  if (!b.logo && !b.iglesia && !b.predicador) return toast('Escribe el nombre de tu iglesia o elige un logo');
+  if (!ready()) return toast('Escribe el nombre de tu iglesia o elige un logo');
   const pid = S.pid; let logo = null;
   if (b.logo) { logo = S.P.media.find(m => same(m, b.logo)) || await A.adopt(b.logo, { marca: `${b.logo.name}|${b.logo.size}` }); if (pid !== S.pid) return; }
-  strip(); const top = b.iglesia || b.predicador;
-  if (b.on.entrada) { const c = Mo.makeClip('text', { preset: 'portada', marca: 'entrada', text: top, sub: b.iglesia ? b.predicador : '', color: b.color, logo: logo?.id, anim: 'ninguna', y: 0, dur: 3 }); S.P.clips.push(Object.assign(c, { track: Mo.addTrack('text') })); }
-  if (b.on.cierre) { const c = Mo.makeClip('text', { preset: 'portada', marca: 'cierre', text: top, sub: b.web, color: b.color, logo: logo?.id, anim: 'ninguna', y: 0, dur: 4 }); S.P.clips.push(Object.assign(c, { start: total(), track: Mo.addTrack('text') })); }
+  const own = {}; for (const k of ['entrada', 'cierre']) if (b.on[k] && b.own[k]) {
+    const x = b.own[k]; own[k] = S.P.media.find(m => same(m, x)); if (own[k]) continue;
+    const f = await ownFile(k); if (!f) { toast(`No encuentro tu video de ${k}. Vuelve a elegirlo en «Iglesia».`, 6000); continue; } own[k] = await A.adopt(f, { marca: `${x.name}|${x.size}` }); if (pid !== S.pid) return;
+  }
+  const [RW, RH] = Mo.RATIOS[S.P.ratio], film = (k, o) => { const m = own[k]; S.P.clips.push(Object.assign(Mo.makeClip(m.kind, { media: m.id, marca: k, dur: m.kind === 'image' ? 4 : m.dur, fit: fits(m, RW, RH), ...o }), { track: Mo.addTrack('video') })); };
+  strip(); const top = b.iglesia || b.predicador, card = top || logo;
+  if (own.entrada) film('entrada', { fadeOut: .4 }); else if (b.on.entrada && card) { const c = Mo.makeClip('text', { preset: 'portada', marca: 'entrada', text: top, sub: b.iglesia ? b.predicador : '', color: b.color, logo: logo?.id, anim: 'ninguna', y: 0, dur: 3 }); S.P.clips.push(Object.assign(c, { track: Mo.addTrack('text') })); }
+  if (own.cierre) film('cierre', { start: total(), fadeIn: .4 }); else if (b.on.cierre && card) { const c = Mo.makeClip('text', { preset: 'portada', marca: 'cierre', text: top, sub: b.web, color: b.color, logo: logo?.id, anim: 'ninguna', y: 0, dur: 4 }); S.P.clips.push(Object.assign(c, { start: total(), track: Mo.addTrack('text') })); }
   if (b.on.logo && logo) S.P.clips.push(Object.assign(Mo.makeClip('image', { media: logo.id, marca: 'logo', fit: 'contain', ...corner(logo) }), { track: Mo.addTrack('video') }));
   Mo.syncMarca();
   if (b.on.nombre && b.predicador) { const [a, z] = Mo.content(), c = Mo.makeClip('text', { preset: 'nombre', marca: 'nombre', text: b.predicador, sub: b.cargo || b.iglesia, color: b.color, y: .2, anim: 'ninguna', dur: Math.min(5, Math.max(1, z - a - .6)) }); Mo.place(c, null, a + Math.min(1, (z - a) / 4)); S.P.clips.push(c); }
@@ -65,7 +73,8 @@ function corner(m) {
   const [W, H] = Mo.RATIOS[S.P.ratio], U = Math.min(W, H), r = Math.min(W / m.w, H / m.h), k = Math.min(U * .24 / (m.w * r), U * .13 / (m.h * r)), w = m.w * r * k / W, t = m.h * r * k / H, g = U * .05;
   return { scale: k, x: (marca.esquina === 'izq' ? -1 : 1) * (.5 - w / 2 - g / W), y: -(.5 - t / 2 - g / H) };
 }
-export function reratio() { for (const c of S.P.clips) if (c.marca === 'logo') { const m = Mo.mediaOf(c); if (m) Object.assign(c, corner(m)); } }
+const fits = (m, W, H) => (Math.abs(Math.log(m.w / m.h / (W / H))) > .06 ? 'blur' : 'cover');
+export function reratio() { for (const c of S.P.clips) if (c.media && (c.marca === 'entrada' || c.marca === 'cierre')) { const m = Mo.mediaOf(c); if (m) c.fit = fits(m, ...Mo.RATIOS[S.P.ratio]); } else if (c.marca === 'logo') { const m = Mo.mediaOf(c); if (m) Object.assign(c, corner(m)); } }
 export const auto = async () => { if (marca?.auto && !has() && await apply(true)) toast('Añadí la marca de tu iglesia. La cambias en «Iglesia».', 5000); };
 export const hasMarca = has;
 
@@ -89,14 +98,20 @@ export function churchPanel() {
     if (st.found.length > 1) out.push(h('button', { className: 'go wide', id: 'vall', onclick: () => putFound(st.found) }, `Poner los ${st.found.length}`));
   }
   const pick = h('input', { type: 'file', id: 'mlogo', accept: 'image/*', hidden: true, onchange: async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { (await createImageBitmap(f)).close(); } catch { return toast('No pude abrir esa imagen. Prueba con PNG o JPG.', 5000); } marca.logo = f; keep(); redraw(); } });
+  const film = k => {
+    const x = marca.own[k], f = h('input', { type: 'file', id: 'mv' + k, accept: 'video/*,image/*', hidden: true, onchange: async e => {
+      const f = e.target.files[0]; e.target.value = ''; if (!f) return; if (!/^(video|image)\//.test(f.type) && !/\.(mp4|mov|webm|mkv|m4v)$/i.test(f.name)) return toast('Elige un video o una imagen.');
+      mem[k] = f; marca.own[k] = { name: f.name, size: f.size }; marca.on[k] = true; keep(); redraw(); store.set('files', 'marca:' + k, f).then(() => toast(`Guardé tu ${k}. Se pondrá en tus videos.`)).catch(e => { console.warn(e); toast('Este navegador no pudo guardarlo. Sirve hasta que cierres la página.', 6000); }); } });
+    return h('div', { className: 'own' }, x ? h('span', { title: x.name }, x.name) : null, h('button', { onclick: () => f.click() }, x ? 'Cambiar' : `Usar mi propio video de ${k}`), x ? h('button', { title: `Quitar mi video de ${k}`, onclick: () => { delete marca.own[k]; delete mem[k]; keep(); store.del('files', 'marca:' + k).catch(() => { }); redraw(); } }, 'Quitar') : null, f);
+  };
   const on = (k, n) => check(n, marca.on[k], v => { marca.on[k] = v; keep(); });
   out.push(h('h3', { style: 'margin-top:26px' }, 'Tu iglesia'), h('p', {}, 'Lo escribes una vez y queda guardado para todos tus videos en este navegador.'),
     h('div', { className: 'row' }, marca.logo ? h('img', { className: 'mlogo', src: logoUrl(marca.logo), alt: 'Tu logo' }) : null, h('button', { onclick: () => pick.click() }, marca.logo ? 'Cambiar logo' : 'Elegir logo'), marca.logo ? h('button', { onclick: () => { marca.logo = null; keep(); redraw(); } }, 'Quitar') : null, pick),
     field('migle', 'Iglesia', 'iglesia', 'Nombre de la iglesia'), field('mpred', 'Predicador', 'predicador', 'Nombre'), field('mcargo', 'Cargo', 'cargo', 'Pastor'), field('mweb', 'Web o redes', 'web', '@tuiglesia'),
     h('label', { className: 'chk' }, 'Color', h('input', { type: 'color', id: 'mcolor', value: marca.color, onchange: e => { marca.color = e.target.value; keep(); } })),
-    on('entrada', 'Entrada, 3 segundos'), on('nombre', 'Nombre del predicador al empezar'), on('logo', 'Logo en la esquina'),
+    on('entrada', marca.own.entrada ? 'Entrada, tu video' : 'Entrada, 3 segundos'), film('entrada'), on('nombre', 'Nombre del predicador al empezar'), on('logo', 'Logo en la esquina'),
     h('label', { className: 'sel' }, 'Esquina', h('select', { id: 'mesq', onchange: e => { marca.esquina = e.target.value; keep(); } }, h('option', { value: 'der', selected: marca.esquina !== 'izq' }, 'Arriba a la derecha'), h('option', { value: 'izq', selected: marca.esquina === 'izq' }, 'Arriba a la izquierda'))),
-    on('cierre', 'Cierre, 4 segundos'), check('Ponerlo solo en los proyectos nuevos', marca.auto, v => { marca.auto = v; keep(); }),
+    on('cierre', marca.own.cierre ? 'Cierre, tu video' : 'Cierre, 4 segundos'), film('cierre'), check('Ponerlo solo en los proyectos nuevos', marca.auto, v => { marca.auto = v; keep(); }),
     h('button', { className: 'go wide', id: 'mput', onclick: () => apply().catch(e => { console.error(e); toast('No se pudo. ' + e.message, 6000); }) }, has() ? 'Actualizar en este video' : 'Poner en este video'));
   if (has()) out.push(h('button', { className: 'wide', id: 'mquit', onclick: () => { strip(); S.sel = null; commit(); toast('Quité la marca de este video'); } }, 'Quitar de este video'));
   if (st.ver === 'vbl') out.push(h('p', { style: 'margin-top:14px' }, 'Versión Biblia Libre, © Jonathan Gallagher, licencia CC BY-SA 4.0.'));

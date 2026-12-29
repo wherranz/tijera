@@ -10,6 +10,8 @@ import { demo } from './demo.js';
 import * as Pr from './projects.js';
 import { isBackup } from './backup.js';
 import { voiceJob, hdDialog, hdBack, autoLight, setEnhanceActions } from './enhance.js';
+import { setRecipes, loadRecipes } from './recetas.js';
+import { setLonger } from './alargar.js';
 import { setOut, exportDialog } from './salida.js';
 import { setGroup, dup, copy, paste } from './grupo.js';
 import { setHelp, helpDialog, helpIcon, welcome } from './guia.js';
@@ -54,7 +56,7 @@ const A = {
   fit() { const T = Math.max(4, total()); zoom = Math.max(.5, Math.min(400, (sc.clientWidth - left - 40) / T)); $('zoom').value = Math.log2(zoom); sc.scrollLeft = 0; timeline(); },
 };
 A.crop = c => cropDialog(c?.id ? c : undefined);
-setOut(A, Pa.voiceReady); setGroup(A); setHelp(A); setFondo(draw, t => toast(t, 7000)); setClips(A, () => { if (tab === 'magia') Pa.panel('magia'); }); setChurch(A, () => { if (tab === 'iglesia') Pa.panel('iglesia'); }); Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A); setEnhanceActions(A); Object.assign(A, { voiceReady: Pa.voiceReady, tidy, voiceJob, hdDialog, hdBack, autoLight });
+setOut(A, Pa.voiceReady); setGroup(A); setRecipes(A); setLonger(A); setHelp(A); setFondo(draw, t => toast(t, 7000)); setClips(A, () => { if (tab === 'magia') Pa.panel('magia'); }); setChurch(A, () => { if (tab === 'iglesia') Pa.panel('iglesia'); }); Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A); setEnhanceActions(A); Object.assign(A, { voiceReady: Pa.voiceReady, voiceOpts: Pa.voiceOpts, cutFillers: Pa.cutFillers, tidy, voiceJob, hdDialog, hdBack, autoLight });
 // Cambia el proyecto abierto. Lo que estuviera a medias en el anterior se detiene.
 function swap(P, id, files) {
   if (sv) Pr.save().catch(() => {});                      // el último cambio del anterior, aunque llegue justo ahora
@@ -318,7 +320,7 @@ async function boot() {
   });
   helpIcon($('help')); $('theme').append(icon('theme')); $('theme').onclick = themeDialog; initTheme(() => { timeline(); Pa.panel(tab === 'clip' ? 'medios' : tab); });
   $('projects').append(icon('folder'), h('span', {}, 'Proyectos')); $('projects').onclick = () => A.projects();
-  loadMarca().then(() => { if (tab === 'iglesia') Pa.panel('iglesia'); });
+  loadRecipes(); loadMarca().then(() => { if (tab === 'iglesia') Pa.panel('iglesia'); });
   let r = null, id = null;
   try { await Pr.migrate(); id = await store.get('kv', 'cur'); r = id && await Pr.load(id); if (!r) { id = (await Pr.list())[0]?.id; r = id && await Pr.load(id); } } catch (e) { console.warn(e); if (e?.name === 'SecurityError' || e?.name === 'InvalidStateError') saved(false); }
   if (r) { swap(r.P, id, r.files); if (r.lost) toast(`Faltan ${r.lost} archivos de este proyecto. Vuelve a añadirlos.`, 7000); }

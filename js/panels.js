@@ -4,20 +4,22 @@ import * as Mo from './model.js';
 import { $, h, icon, toast, dialog, closeDlg, slider, check, select } from './util.js';
 import { CAPS, TITLES, FILTERS, FONTS, drawCap, drawTitle, capStyle } from './engine.js';
 import { TRANS } from './transitions.js';
-import { listen, audible, vozOk } from './media.js';
+import { listen, audible, vozOk, quiet as hush } from './media.js';
 import { addEmojis, hasEmojis, clearEmojis, PICKS } from './emojis.js';
 import { retry } from './fondo.js';
 import { CARDS } from './cards.js';
 import { churchPanel, cardOptions } from './iglesia.js';
 import { silences, transcribe, stop } from './speech.js';
 import { clipsPanel, forget } from './clips.js';
+import { recipesDialog } from './recetas.js';
+import { canGrow, growDialog } from './alargar.js';
 import { groupPanel, selectFrom } from './grupo.js';
 import { helpButtons } from './guia.js';
 import { autoAll } from './crop.js';
 const { S, M, commit, clip, end, total, fmt } = Mo;
 let A;                                                    // acciones que presta ui.js
 export const setActions = a => { A = a; };
-const st = { model: matchMedia('(pointer:coarse)').matches ? 'base' : 'small', lang: 'es', voice: '', busy: null, min: .5, sil: null, view: 'texto', a: -1, b: -1, more: false, rf: null, mul: 'eh, ehh, em, ehm, mmm, mm, um, uh' };
+const st = { model: matchMedia('(pointer:coarse)').matches ? 'base' : 'small', lang: 'es', voice: '', busy: null, min: .5, sil: null, view: 'texto', a: -1, b: -1, more: false, rf: null, q: '', mul: 'eh, ehh, em, ehm, mmm, mm, um, uh' };
 const fonts = { '': 'La del estilo', ...Object.fromEntries(Object.keys(FONTS).map(k => [k, k])) };
 const live = () => A.draw(), done = () => commit();
 
@@ -45,6 +47,7 @@ const PAN = {
           thumb((x, w, hh) => { x.fillStyle = m.kind === 'audio' ? ink('audio') : '#111'; x.fillRect(0, 0, w, hh); if (q) { const k = Math.max(w / q.width, hh / q.height); x.drawImage(q, (w - q.width * k) / 2, (hh - q.height * k) / 2, q.width * k, q.height * k); } else if (r?.peaks) { x.fillStyle = '#ffdf9e'; for (let i = 0; i < 44; i++) { const v = Math.max(...r.peaks.subarray(i * r.peaks.length / 44 | 0, 1 + (i + 1) * r.peaks.length / 44 | 0)) / 255 * hh * .7 + 3; x.fillRect(i * 5 + 1, (hh - v) / 2, 3, v); } } }),
           h('span', {}, m.name), m.dur ? h('em', {}, fmt(m.dur)) : null));
     })),
+    S.P.demo ? '' : h('button', { className: 'wide', id: 'recm', style: 'margin-top:14px', onclick: recipesDialog }, 'Aplicar una receta'),
     h('h3', {}, 'Proyecto'),
     h('div', { className: 'row' }, h('button', { onclick: () => A.projects() }, 'Mis proyectos'), h('button', { id: 'mnew', onclick: () => A.create().catch(() => A.blank()) }, 'Proyecto nuevo')), helpButtons(),
   ],
@@ -104,7 +107,7 @@ const PAN = {
       h('div', { className: 'grid' }, card('', 'Ninguna'), Object.entries(TRANS).map(([k, [n, f]]) => card(k, n, f)))].filter(Boolean);
   },
   magia: () => {
-    const caps = Mo.capClips().length, vid = Mo.onTrack(Mo.mainTrack().id).some(c => c.type === 'video'), out = [h('h2', {}, 'Edición automática'), ...clipsPanel(),
+    const caps = Mo.capClips().length, vid = Mo.onTrack(Mo.mainTrack().id).some(c => c.type === 'video'), out = [h('h2', {}, 'Edición automática'), h('h3', { style: 'margin-top:0' }, 'Recetas'), h('p', {}, 'Tu formato, tu estilo y tus pasos de siempre, con un botón.'), h('button', { className: 'wide', id: 'recs2', onclick: recipesDialog }, 'Ver mis recetas'), ...clipsPanel(),
       h('h3', {}, 'Reencuadre'), ...(st.rf ? [h('p', { id: 'rft' }, 'Buscando caras…'), h('div', { className: 'bar' }, h('i', { id: 'rfb', style: `width:${st.rf.p * 100}%` })), h('button', { className: 'wide', onclick: () => st.rf.ctl.abort() }, 'Cancelar')]
         : [h('p', {}, `Busca las caras y coloca el recuadro solo para el formato ${S.P.ratio}. Si hay dos personas separadas, las pone en dos paneles.`), h('button', { className: 'wide', id: 'autorf', disabled: !vid, onclick: reframeAll }, 'Encuadrar todo el video'), h('button', { className: 'wide', style: 'margin-top:8px', disabled: !vid, onclick: () => A.crop() }, 'Elegir el recuadro a mano')]),
       ...better(),
@@ -112,11 +115,11 @@ const PAN = {
       h('h3', {}, 'Quitar silencios'),
       slider('Pausa mínima', () => st.min, v => { st.min = v; }, { min: .25, max: 2, step: .05, f: v => v.toFixed(2) + ' s', done: () => { st.sil = null; panel('magia'); } })];
     if (st.sil) { const s = st.sil.reduce((a, [x, y]) => a + y - x, 0); out.push(h('p', {}, st.sil.length ? `Encontré ${st.sil.length} pausas. El video quedará ${s.toFixed(1)} segundos más corto.` : 'No hay pausas de esa duración.'), st.sil.length ? h('button', { className: 'go wide', onclick: () => { for (const [a, b] of [...st.sil].reverse()) Mo.cutRange(a, b); toast(`Quité ${st.sil.length} pausas`); st.sil = null; commit(); } }, 'Quitar pausas') : null); }
-    else out.push(h('button', { className: 'wide', id: 'findsil', disabled: !S.P.clips.some(audible), onclick: async e => { e.target.disabled = true; e.target.textContent = 'Escuchando…'; try { const [a0, z0] = Mo.content(); st.sil = silences(await listen(total(), null, null, false), st.min).list.map(([a, b]) => [Math.max(a, a0), Math.min(b, z0)]).filter(([a, b]) => b - a > .1); } catch (x) { toast('No pude leer el audio'); console.error(x); } panel('magia'); } }, 'Buscar pausas'));
+    else out.push(h('button', { className: 'wide', id: 'findsil', disabled: !S.P.clips.some(audible), onclick: async e => { e.target.disabled = true; e.target.textContent = 'Escuchando…'; try { const [a0, z0] = Mo.content(); st.sil = silences(await listen(total(), c => !c.marca, null, false), st.min).list.map(([a, b]) => [Math.max(a, a0), Math.min(b, z0)]).filter(([a, b]) => b - a > .1); } catch (x) { toast('No pude leer el audio'); console.error(x); } panel('magia'); } }, 'Buscar pausas'));
     const mu = caps ? fillers() : [];
     out.push(h('h3', {}, 'Quitar muletillas'), h('p', {}, caps ? 'Corta del video estas palabras. Escríbelas separadas por comas.' : 'Primero genera los subtítulos para encontrar las muletillas.'),
       ...(caps ? [h('input', { id: 'mul', value: st.mul, 'aria-label': 'Muletillas', style: 'margin-bottom:8px', onchange: e => { st.mul = e.target.value; panel('magia'); } }),
-        h('button', { className: 'wide', id: 'mulgo', disabled: !mu.length, onclick: () => { const l = fillers(); A.pause(); for (const [a, b] of [...l].reverse()) Mo.cutRange(a, b); S.P.clips = S.P.clips.filter(c => c.type !== 'cap' || c.words.length); commit(); toast(`Quité ${l.length} muletillas`); } }, mu.length ? `Cortar ${mu.length} muletillas` : 'No hay ninguna')] : []));
+        h('button', { className: 'wide', id: 'mulgo', disabled: !mu.length, onclick: () => { const n = cutFillers(); commit(); toast(`Quité ${n} muletillas`); } }, mu.length ? `Cortar ${mu.length} muletillas` : 'No hay ninguna')] : []));
     return out.filter(Boolean);
   },
   iglesia: churchPanel,
@@ -164,7 +167,7 @@ export function dropWords(cutVideo) {
   st.a = st.b = -1; commit(); return true;
 }
 function wordBar() {
-  const [a, b] = span2(), n = b - a + 1; if (a < 0 || !flat[b]) return [h('p', {}, matchMedia('(pointer:coarse)').matches ? 'Toca una palabra para ir a ese momento, cambiarla o borrarla.' : 'Toca una palabra para ir a ese momento. Arrastra para seleccionar varias.')];
+  const [a, b] = span2(), n = b - a + 1; if (a < 0 || !flat[b]) return [h('p', {}, matchMedia('(pointer:coarse)').matches ? 'Toca una palabra para ir a ese momento, cambiarla o borrarla. Toca una pausa para quitarla.' : 'Toca una palabra para ir a ese momento. Arrastra para seleccionar varias. Toca una pausa para quitarla.')];
   const all = flat.slice(a, b + 1), hot = all.every(o => o.w.k);
   return [n === 1
     ? h('input', { id: 'wedit', value: flat[a].w.w, 'aria-label': 'Cambiar esta palabra', onchange: e => edit(a, e.target.value), onkeydown: e => { if (e.key !== 'Enter') return; e.preventDefault(); e.target.blur(); if (flat[a + 1]) { pickWord(a + 1); seekWord(a + 1); $('wedit').focus(); $('wedit').select(); } } })
@@ -178,19 +181,43 @@ function emojiPick(w) {
   const put = v => { if (v) w.e = v; else delete w.e; closeDlg(); commit(); }, i = h('input', { id: 'emoin', value: w.e || '', placeholder: 'Otro emoji', 'aria-label': 'Otro emoji', maxLength: 12, onkeydown: e => { if (e.key === 'Enter') put(i.value.trim()); } });
   dialog(h('h2', {}, `Emoji para «${w.w}»`), h('div', { id: 'emos' }, PICKS.map(e => h('button', { 'aria-pressed': w.e === e, onclick: () => put(e) }, e))), h('div', { className: 'row' }, i, h('button', { onclick: () => put(i.value.trim()) }, 'Usar')), h('div', { className: 'row', style: 'margin-top:10px' }, h('button', { onclick: closeDlg }, 'Cancelar'), w.e ? h('button', { onclick: () => put('') }, 'Quitar emoji') : null));
 }
+// Quita la pausa que hay entre dos palabras. La onda dice dónde está el silencio de verdad, para no comerse el final de la palabra.
+function dropPause(a, b) {
+  A.pause(); const [x, y] = Mo.content(), r = hush(Math.max(x, a - .15), Math.min(y, b + .15)) || [a <= x + .01 ? a : a + .08, b >= y - .01 ? b : b - .06]; if (r[1] - r[0] < .08) return toast('Esa pausa ya es muy corta');
+  Mo.cutRange(r[0], r[1]); commit(); A.seek(Math.max(0, r[0] - .6)); toast(`Quité ${(r[1] - r[0]).toFixed(1)} s. Con Deshacer vuelve.`);
+}
+// Buscar en lo que se dice, sin importar tildes ni mayúsculas.
+const bare = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}\s]/gu, '');
+let hits = [], hit = -1;
+function findText(q, go) {
+  const w = bare(q).split(/\s+/).filter(Boolean), W = flat.map(o => bare(o.w.w).trim()), old = hits[hit]; hits = [];
+  if (w.length) for (let i = 0; i + w.length <= W.length; i++) if (w.every((x, j) => (j === w.length - 1 ? W[i + j].startsWith(x) : W[i + j] === x))) hits.push(i);
+  const on = new Set(hits.flatMap(i => w.map((_, j) => i + j))); spans.forEach((e, i) => e.classList.toggle('hit', on.has(i)));
+  hit = hits.indexOf(old); if (hit < 0) hit = go ? Math.max(0, hits.findIndex(i => flat[i].t >= S.t - .05)) : -1; if (!hits.length) hit = -1; if (go && hit >= 0) showHit(); else count(q);
+}
+const count = q => { const e = $('fn'); if (e) e.textContent = !q?.trim() ? '' : !hits.length ? 'No sale' : hit < 0 ? `${hits.length}` : `${hit + 1} de ${hits.length}`; for (const k of ['fprev', 'fnext']) if ($(k)) $(k).disabled = !hits.length; };
+function showHit() { const i = hits[hit]; pickWord(i); seekWord(i); const P = $('panel'), r = P.getBoundingClientRect(), q = spans[i].getBoundingClientRect(); P.scrollTop += q.top - r.top - r.height * .35; count(st.q); }
+const step = d => { if (!hits.length) return; hit = hit < 0 ? 0 : (hit + d + hits.length) % hits.length; showHit(); };
+function finder() {
+  const i = h('input', { id: 'fq', type: 'search', value: st.q, placeholder: 'Buscar palabra', 'aria-label': 'Buscar en la transcripción', oninput: () => { st.q = i.value; findText(st.q); }, onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); if (hit < 0) findText(st.q, true); else step(e.shiftKey ? -1 : 1); } else if (e.key === 'Escape') { i.value = st.q = ''; findText(''); } } });
+  return h('div', { id: 'find' }, i, h('span', { id: 'fn', role: 'status' }), h('button', { id: 'fprev', title: 'Anterior', disabled: true, onclick: () => step(-1) }, icon('up')), h('button', { id: 'fnext', title: 'Siguiente', disabled: true, onclick: () => (hit < 0 ? findText(st.q, true) : step(1)) }, icon('down')));
+}
 function transcript(list) {
   flat = list.flatMap(c => c.words.map(w => ({ c, w, t: c.start + w.t }))); lit = -1; if (Math.max(st.a, st.b) >= flat.length) st.a = st.b = -1;
   const box = h('div', { id: 'trans' }), [a, b] = span2(); let p = null, n = 0; spans = [];
+  const [z0, z1] = Mo.content(), hole = (a, b) => { if (p && b - a >= .35) p.append(h('button', { className: 'pz', title: 'Quitar esta pausa', onclick: () => dropPause(a, b) }, (b - a).toFixed(1) + ' s'), ' '); };
   flat.forEach((o, i) => {
-    const pv = flat[i - 1];
+    const pv = flat[i - 1]; if (pv) hole(pv.t + pv.w.d, o.t);
     if (!p || o.t - pv.t - pv.w.d > 1.2 || (n > 28 && /[.?!…]$/.test(pv.w.w)) || n > 70) { p = h('div', { className: 'para' }, h('time', {}, fmt(o.t))); box.append(p); n = 0; }
-    const e = h('span', { className: (o.w.k ? 'hot' : '') + (a >= 0 && i >= a && i <= b ? ' pick' : '') }, o.w.w + (o.w.e ? ' ' + o.w.e : '')); e.dataset.i = i; spans.push(e); p.append(e, ' '); n++;
+    const e = h('span', { className: (o.w.k ? 'hot' : '') + (a >= 0 && i >= a && i <= b ? ' pick' : '') }, o.w.w + (o.w.e ? ' ' + o.w.e : '')); e.dataset.i = i; spans.push(e); if (!i) hole(z0, o.t); p.append(e, ' '); n++;
   });
+  if (flat.length) hole(flat.at(-1).t + flat.at(-1).w.d, z1);
   const at = e => { const q = document.elementFromPoint(e.clientX, e.clientY)?.closest('#trans span'); return q ? +q.dataset.i : -1; };
   box.onclick = e => { const i = at(e); if (i < 0 || box.drag) { box.drag = false; return; } pickWord(i, e.shiftKey || st.more); if (st.a === st.b) seekWord(i); };
   box.ondblclick = () => { $('wedit')?.focus(); $('wedit')?.select(); };
   box.onpointerdown = e => { box.drag = false; const i = at(e); if (e.pointerType !== 'mouse' || e.button || e.shiftKey || i < 0) return; const mv = m => { const j = at(m); if (j >= 0 && (j !== i || box.drag)) { box.drag = true; st.a = i; if (st.b !== j) { st.b = j; S.sel = S.cut = null; paintSel(); } } }; addEventListener('pointermove', mv); addEventListener('pointerup', () => { removeEventListener('pointermove', mv); if (box.drag) { A.refresh(); setTimeout(() => { box.drag = false; }); } }, { once: true }); };
-  return [box, h('div', { id: 'wbar' }, wordBar()), ...textList(list), h('button', { className: 'wide', id: 'regen', onclick: () => { st.view = 'estilo'; $('panel').scrollTop = 0; panel('subs'); } }, 'Volver a generar desde la voz')];
+  if (st.q) setTimeout(() => findText(st.q));
+  return [finder(), canGrow() ? h('button', { className: 'wide', id: 'grow', onclick: growDialog }, 'Alargar el clip') : '', box, h('div', { id: 'wbar' }, wordBar()), ...textList(list), h('button', { className: 'wide', id: 'regen', onclick: () => { st.view = 'estilo'; $('panel').scrollTop = 0; panel('subs'); } }, 'Volver a generar desde la voz')];
 }
 function follow(t) {
   if (!spans.length || !spans[0].isConnected) return;
@@ -281,10 +308,12 @@ async function reframeAll() {
 }
 // Voz e imagen de todo el proyecto.
 function better() {
-  const vs = S.P.media.filter(m => m.kind === 'video' && S.P.clips.some(c => c.media === m.id && c.type === 'video')), voz = S.P.media.filter(m => m.kind === 'video' && m.hasAudio && S.P.clips.some(c => c.media === m.id && audible(c))), low = vs.filter(m => !m.hd), on = voz.length && voz.every(m => S.P.clips.every(c => c.media !== m.id || (c.voz && vozOk(c)) || !audible(c)));
+  const vs = S.P.media.filter(m => m.kind === 'video' && S.P.clips.some(c => c.media === m.id && c.type === 'video' && !c.marca)), voz = S.P.media.filter(m => m.kind === 'video' && m.hasAudio && S.P.clips.some(c => c.media === m.id && audible(c) && !c.marca)), low = vs.filter(m => !m.hd), on = voz.length && voz.every(m => S.P.clips.every(c => c.media !== m.id || (c.voz && vozOk(c)) || !audible(c)));
   return [h('h3', {}, 'Mejorar la voz'), h('p', {}, 'Quita ruido de fondo, iguala el volumen y da claridad.'), h('button', { className: 'wide', id: 'vozall', disabled: !voz.length, onclick: () => A.voiceJob(voz, !on, voz[0].voz || 'natural') }, on ? 'Volver al sonido original' : 'Mejorar la voz de los videos'),
     h('h3', {}, 'Mejorar la imagen'), h('p', {}, !vs.length ? 'Añade primero un video.' : low.length ? 'Sube los videos a Full HD o 4K, o limpia los que ya son HD y no se ven bien.' : 'Tus videos ya están mejorados.'), ...low.map(m => h('button', { className: 'wide', style: 'margin-bottom:6px', onclick: () => A.hdDialog(m) }, `${m.name}, ${Math.min(m.w, m.h)}p`))];
 }
+export function cutFillers() { const l = fillers(); A.pause(); for (const [a, b] of [...l].reverse()) Mo.cutRange(a, b); S.P.clips = S.P.clips.filter(c => c.type !== 'cap' || c.words.length); return l.length; }
+export const voiceOpts = () => ({ model: A.models.includes(st.model) ? st.model : 'base', lang: st.lang });
 // Tramos de video que ocupan las muletillas elegidas.
 function fillers() {
   const cl = w => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), want = st.mul.split(',').map(x => x.trim().split(/\s+/).map(cl).filter(Boolean)).filter(x => x.length).sort((a, b) => b.length - a.length), W = Mo.allWords(), out = [];
@@ -295,7 +324,7 @@ async function generate() {
   const me = st.busy = { label: 'Preparando el audio', p: 0 }; A.pause(); panel('subs');
   const stage = (label, p) => { if (st.busy !== me) return; me.label = label; me.p = p; if ($('stg')) { $('stg').textContent = `${label}… ${Math.floor(p * 100)}%`; $('stp').style.width = p * 100 + '%'; } };
   try {
-    const only = st.voice && S.P.tracks.some(t => t.id === st.voice) ? c => c.track === st.voice : null;
+    const only = st.voice && S.P.tracks.some(t => t.id === st.voice) ? c => c.track === st.voice && !c.marca : c => !c.marca;
     const w = await transcribe({ model: A.models.includes(st.model) ? st.model : 'base', lang: st.lang, english: st.eng && st.lang !== 'en', only, stage, partial: ws => { if (st.busy !== me || !ws.length) return; Mo.setCaptions(ws); A.timeline(); A.draw(); } });
     if (st.busy !== me) return; st.busy = null;
     if (!w?.length) toast('No encontré palabras en el audio'); else { Mo.setCaptions(w); st.view = 'texto'; st.a = st.b = -1; S.P.demo = false; toast(`Listo: ${w.length} palabras`); }
@@ -313,7 +342,7 @@ function script() {
   } }, 'Crear subtítulos')));
 }
 // Al cambiar de proyecto: se para lo que esté en marcha y se olvida lo del anterior.
-export function leave() { if (st.busy) { st.busy = null; stop(); } st.rf?.ctl.abort(); st.rf = null; Object.assign(st, { voice: '', sil: null, view: 'texto', a: -1, b: -1, more: false }); forget(); }
+export function leave() { if (st.busy) { st.busy = null; stop(); } st.rf?.ctl.abort(); st.rf = null; Object.assign(st, { q: '', voice: '', sil: null, view: 'texto', a: -1, b: -1, more: false }); forget(); }
 export function reset() { st.sil = null; }
 
 export async function voiceReady() {

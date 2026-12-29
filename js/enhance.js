@@ -73,16 +73,16 @@ async function done(m, nm, off, n) {
 export function hdBack(m) { swapMedia(m.id, m.hd.from, -m.hd.off); commit(); toast('Volviste al video original'); }
 
 // Luz y color automáticos: mira varios momentos del clip y ajusta sombras, contraste y tono sin quemar las luces.
-export async function autoLight(c) {
+export async function autoLight(c, quiet) {
   const m = Mo.mediaOf(c), g = new OffscreenCanvas(96, 96).getContext('2d', { willReadFrequently: true }), Y = [], X = [], sum = [0, 0, 0]; let sat = 0;
   try {
     for (const p of c.type === 'image' ? [0] : [.1, .35, .6, .85]) {
       g.drawImage(c.type === 'image' ? M.get(c.media).bmp : await grab(m, c.in + c.dur * c.speed * p), 0, 0, 96, 96); const d = g.getImageData(0, 0, 96, 96).data;
       for (let i = 0; i < d.length; i += 4) { const r = d[i] / 255, v = d[i + 1] / 255, b = d[i + 2] / 255, l = r * .299 + v * .587 + b * .114; Y.push(l); X.push(Math.max(r, v, b)); sat += Math.max(r, v, b) - Math.min(r, v, b); if (l > .15 && l < .92) { sum[0] += r; sum[1] += v; sum[2] += b; } }
     }
-  } catch (e) { return failed(e); }
+  } catch (e) { if (quiet) throw e; return failed(e); }
   const cl = (v, a, b) => +Math.max(a, Math.min(b, v)).toFixed(3), avg = l => l.reduce((a, b) => a + b, 0) / l.length; let mean = avg(Y); sat /= Y.length;
   const sh = mean < .4 ? cl((Math.log(Math.max(.03, mean)) / Math.log(.42) - 1) * .65, 0, .8) : 0, up = v => v ** (1 / (1 + sh)), L = Y.map(up).sort((a, b) => a - b), lo = L[Math.floor(L.length * .01)], hi = X.map(up).sort((a, b) => a - b)[Math.floor(L.length * .98)]; mean = avg(L);
   const con = cl(.94 / Math.max(.2, hi - lo) - 1, 0, .18), k = 1 + con, bMax = .48 / k + .5 - hi, bMin = -.48 / k + .5 - lo, b = cl(Math.min(bMax, Math.max(bMin, mean > .56 ? (.56 - mean) * .6 : 0)), -.15, .06), [r, , z] = sum;
-  c.fx = { ...c.fx, b, c: con, s: cl((.3 - sat) * .5, 0, .12), t: r + z ? cl((z - r) / (z + r) * .8, -.18, .18) : 0, g: sh }; c.nit = Math.max(c.nit || 0, .2); commit(); toast('Luz y color ajustados');
+  c.fx = { ...c.fx, b, c: con, s: cl((.3 - sat) * .5, 0, .12), t: r + z ? cl((z - r) / (z + r) * .8, -.18, .18) : 0, g: sh }; c.nit = Math.max(c.nit || 0, .2); commit(); if (!quiet) toast('Luz y color ajustados');
 }

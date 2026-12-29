@@ -130,6 +130,42 @@ export function splitClip(c, t) {
   if (c.type === 'cap') S.P.clips = S.P.clips.filter(k => k.type !== 'cap' || k.words.length);
   return r;
 }
+// Lo que se dice en un trozo cortado se guarda aparte, en el tiempo del archivo, hasta 90 s a cada lado del corte. Así se recupera al alargar el clip.
+const NEAR = 90;
+function stash(a, b) {
+  const v = S.P.clips.filter(c => !c.marca && (c.type === 'video' || c.type === 'audio') && c.start < b && end(c) > a), main = mainTrack()?.id, X = S.P.extra ||= [], had = new Set(X.map(w => w.m + w.t.toFixed(2)));
+  for (const k of S.P.clips) if (k.type === 'cap' && k.start < b && end(k) > a) for (const w of k.words) {
+    const t = k.start + w.t, m = t + w.d / 2; if (m < a || m > b || (m - a > NEAR && b - m > NEAR)) continue;
+    const o = v.filter(c => m >= c.start && m < end(c)), c = o.find(c => c.track === main) || o.find(c => mediaOf(c)?.kind === 'video') || o[0]; if (!c) continue;
+    const q = { ...w, m: c.media, t: +srcTime(c, t).toFixed(3), d: +(w.d * c.speed).toFixed(3) }, id = q.m + q.t.toFixed(2); if (!had.has(id)) { had.add(id); X.push(q); }
+  }
+  if (!X.length) delete S.P.extra;
+}
+const edgeClip = side => { const l = onTrack(mainTrack()?.id).filter(c => c.type === 'video' && !c.marca); return side === 'a' ? l[0] : l.at(-1); };
+// Segundos de video que quedan sin usar antes del primer clip ('a') o después del último ('b').
+export function room(side) { const c = edgeClip(side), m = c && mediaOf(c); return m ? Math.max(0, side === 'a' ? c.in / c.speed : (m.dur - c.in) / c.speed - c.dur) : 0; }
+// Palabras guardadas de esa parte; far es cuánto hay que alargar para incluirlas.
+export function beyond(side) {
+  const c = edgeClip(side); if (!c) return []; const z = c.in + c.dur * c.speed;
+  return (S.P.extra || []).filter(w => w.m === c.media && (side === 'a' ? w.t + w.d / 2 < c.in : w.t + w.d / 2 >= z)).map(w => ({ w: w.w, t: w.t, far: side === 'a' ? (c.in - w.t) / c.speed : (w.t + w.d - z) / c.speed })).filter(w => w.far < NEAR).sort((a, b) => a.t - b.t);
+}
+export function extend(side, d) {
+  const c = edgeClip(side); d = Math.min(d, room(side)); if (!c || d < .02) return 0;
+  const a = side === 'a', at = a ? c.start : end(c), lo = c.in, hi = c.in + c.dur * c.speed, near = q => Math.abs((a ? q.start : end(q)) - at) < .06;
+  const same = q => q === c || (q.media === c.media && near(q) && Math.abs(srcTime(q, at) - srcTime(c, at)) < .1), pair = S.P.clips.filter(same), left = q => { const m = mediaOf(q); return Math.max(0, (m.dur - q.in) / q.speed - q.dur); };
+  for (const q of S.P.clips) {
+    if (['entrada', 'logo', 'cierre'].includes(q.marca)) continue;
+    const music = q.type === 'audio' && !pair.includes(q);
+    if (pair.includes(q)) { if (a) q.in = Math.max(0, q.in - d * q.speed); q.dur += d; }
+    // Al principio, la música y los títulos que abrían el clip lo siguen abriendo.
+    else if (a && q.start < at + .06 && (music || q.type === 'text' || q.type === 'image')) { if (music) q.dur += Math.min(d, left(q)); }
+    else if (a) q.start += d; else if (music && near(q)) q.dur += Math.min(d, left(q)); else if (q.start >= at - .02) q.start += d;
+  }
+  if (S.P.range && a) S.P.range = S.P.range.map(t => t + d);
+  const back = (S.P.extra || []).filter(w => { const m = w.t + w.d / 2; return w.m === c.media && (a ? m >= c.in && m < lo : m >= hi && m < c.in + c.dur * c.speed); });
+  if (back.length) { S.P.extra = S.P.extra.filter(w => !back.includes(w)); addCaptions(back.sort((p, q) => p.t - q.t).map(({ m, ...w }) => ({ ...w, t: Math.max(c.start, c.start + (w.t - c.in) / c.speed), d: w.d / c.speed })), a ? at + d : end(c)); }
+  return d;
+}
 // Quita el intervalo [a,b] de todas las pistas y cierra el hueco: todo sigue sincronizado.
 export function cutRange(a, b) {
   // Entrada, logo y cierre no se cortan: syncMarca los recoloca después.
@@ -137,6 +173,7 @@ export function cutRange(a, b) {
   const L = b - a;
   if (L <= 0) { S.P.clips.push(...fixed); return; }
   if (S.P.range) { const f = t => (t <= a ? t : t < b ? a : t - L), r = S.P.range.map(f); S.P.range = r[1] - r[0] > .1 ? r : null; }
+  stash(a, b);
   for (const c of [...S.P.clips]) if (c.start < a - 1e-6 && end(c) > a + 1e-6) splitClip(c, a);
   for (const c of [...S.P.clips]) if (c.start < b - 1e-6 && end(c) > b + 1e-6) splitClip(c, b);
   S.P.clips = S.P.clips.filter(c => !(c.start >= a - EPS && end(c) <= b + EPS));
@@ -157,6 +194,9 @@ export function transWindow(b) {
 export const capClips = () => S.P.clips.filter(c => c.type === 'cap').sort((a, b) => a.start - b.start);
 export const allWords = () => capClips().flatMap(c => c.words.map(w => ({ ...w, t: w.t + c.start })));
 export function setCaptions(words) {
+  S.P.clips = S.P.clips.filter(c => c.type !== 'cap'); addCaptions(words, total());   // sin alargar el video con el último subtítulo
+}
+function addCaptions(words, lim) {
   const n = S.P.caps.group, groups = [];
   let g = null;
   for (const w of words) {
@@ -166,8 +206,6 @@ export function setCaptions(words) {
     g.push(w);
   }
   let tr = S.P.tracks.find(t => t.kind === 'cap')?.id || addTrack('cap');
-  S.P.clips = S.P.clips.filter(c => c.type !== 'cap');
-  const lim = total();                                    // no alargar el video con el último subtítulo
   groups.forEach((g, i) => {
     const s = g[0].t, l = g.at(-1), next = groups[i + 1]?.[0].t ?? Infinity;
     let e = l.t + l.d + 0.25;

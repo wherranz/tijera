@@ -81,3 +81,10 @@ Todo funciona en el navegador, sin cuentas ni servicios externos, en las version
 - **Varios clips**: `S.many` guarda la selección y `Mo.sels()` la devuelve. Las acciones comunes están en `js/grupo.js`.
 - **Exportar**: `js/salida.js` es la ventana. `P.range` es el tramo marcado; `exportVideo`, `exportAudio`, `toSRT` y `toText` aceptan inicio y final.
 - **Ayuda**: la lista de atajos y el recorrido están en `js/guia.js`. Al añadir un atajo en `js/ui.js`, añádelo también a `KEYS`.
+
+## Recetas, pausas, buscar y alargar
+
+- **Recetas** (`js/recetas.js`): se guardan en `kv 'recetas'`. Los pasos se hacen sobre una copia (`S.lock`) y quedan como un solo cambio.
+- **Entrada y cierre propios**: el archivo está en `files 'marca:entrada'` y `'marca:cierre'`; la limpieza de archivos no los toca.
+- **Pausas**: `quiet()` en `js/media.js` busca el silencio real en la onda antes de cortar.
+- **Alargar** (`js/alargar.js`): `cutRange` guarda en `P.extra` las palabras cortadas, en el tiempo del archivo, y `extend()` las devuelve.
