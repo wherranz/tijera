@@ -46,7 +46,7 @@ onmessage = async ({ data: d }) => {
     }
     if (d.type === 'init') postMessage({ type: 'ready' });
     if (d.type === 'run') {
-      const r = await pipe(d.audio, { return_timestamps: 'word', task: 'transcribe', ...(d.lang ? { language: d.lang } : {}) });
+      const r = await pipe(d.audio, { return_timestamps: 'word', task: d.english ? 'translate' : 'transcribe', ...(d.lang ? { language: d.lang } : {}) });
       postMessage({ type: 'words', n: d.n, words: (r.chunks || []).map(c => ({ w: c.text, s: c.timestamp[0], e: c.timestamp[1] })) });
     }
   } catch (e) { postMessage({ type: 'error', message: String(e?.message || e) }); }

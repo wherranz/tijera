@@ -121,7 +121,7 @@ function overlay() {
   const W = view.clientWidth, H = view.clientHeight, X = view.offsetLeft, Y = view.offsetTop;
   Object.assign(e.style, { left: X + (b.cx - b.w / 2) * W + 'px', top: Y + (b.cy - b.h / 2) * H + 'px', width: b.w * W + 'px', height: b.h * H + 'px', transform: `rotate(${b.rot}deg)` });
 }
-player.onframe = draw;
+player.onframe = draw; player.onbad = t => toast(t, 9000);
 const pos = c => (c.type === 'cap' ? S.P.caps : c);
 $('frame').onpointerdown = e => {
   const r = view.getBoundingClientRect(), W = r.width, H = r.height, corner = e.target.parentElement?.id === 'box';
@@ -275,7 +275,7 @@ async function boot() {
   else { S.pid = Pr.newId(); await demo(); Mo.resetHistory(); A.fit(); for (const m of S.P.media) analyse(m, () => { timeline(); draw(); }).then(lazyPanel).catch(console.error); }
   requestAnimationFrame(loop); Pr.sweep().catch(console.warn);
   fetch('models/index.json').then(r => r.json()).then(l => { A.models = l; if (tab === 'subs') Pa.panel('subs'); }).catch(() => {});
-  claude('sample').then(s => { A.ai = s; if (s && (tab === 'subs' || tab === 'magia')) Pa.panel(tab); });
+  if (!window.VideoEncoder || !window.VideoDecoder) toast('Este navegador es antiguo y no podrá exportar. Actualízalo, o usa Chrome, Edge, Firefox o Safari al día.', 12000);
   Promise.all(Object.entries(FONTS).map(([f, w]) => document.fonts.load(`${w} 40px "${f}"`, 'Añ').catch(() => {}))).then(() => { draw(); if (tab !== 'medios') Pa.panel(tab); });
 }
 window.tijera = { S, A, Mo, M, addFiles };

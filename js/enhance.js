@@ -2,7 +2,7 @@
 import * as Mo from './model.js';
 import { $, h, toast, dialog, closeDlg, select, slider } from './util.js';
 import { enhanceVoice, wav } from './voice.js';
-import { goals, kinds, upscaler, makeHD, swapMedia, used, grab, rate } from './hd.js';
+import { backend, noGpu, goals, kinds, upscaler, makeHD, swapMedia, used, grab, rate } from './hd.js';
 import { attachVoz } from './media.js';
 const { S, M, commit, clip } = Mo;
 let A; export const setEnhanceActions = a => { A = a; };
@@ -28,7 +28,7 @@ export async function voiceJob(list, on, mode) {
 }
 
 export async function hdDialog(m, c) {
-  A.pause(); const top = Math.min(m.w, m.h) >= 1080, G = goals(m), o = { kind: top ? 'media' : 'maxima', force: top ? .6 : .8, goal: +Object.keys(G)[0] }, [a, b] = used(m), t = c && c.media === m.id ? Math.max(c.in, Math.min(c.in + c.dur * c.speed, Mo.srcTime(c, S.t))) : (a + b) / 2;
+  A.pause(); let be = await backend(); const top = Math.min(m.w, m.h) >= 1080, G = goals(m), o = { kind: be === 'gpu' ? (top ? 'media' : 'maxima') : be === 'gl' && !top ? 'rapida' : 'basica', force: top ? .6 : .8, goal: +Object.keys(G)[0] }, [a, b] = used(m), t = c && c.media === m.id ? Math.max(c.in, Math.min(c.in + c.dur * c.speed, Mo.srcTime(c, S.t))) : (a + b) / 2;
   let alive = true, run = 0, src = null, up = null, per = 0, cut = .5; const pv = h('canvas', { id: 'hdpv' }), msg = h('p', { id: 'hdmsg' }, 'Preparando la muestra…'), hi = document.createElement('canvas'), go = h('button', { className: 'go', id: 'hdgo', disabled: true, onclick: () => start(m, o, per) }, 'Empezar');
   const paint = () => { const x = pv.getContext('2d'); if (!src || !pv.width) return; x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, pv.width, pv.height); const q = Math.round(pv.width * cut); if (hi.width === pv.width) { x.drawImage(hi, q, 0, pv.width - q, pv.height, q, 0, pv.width - q, pv.height); x.fillStyle = '#ff5a3c'; x.fillRect(q - 2, 0, 4, pv.height); } };
   // Muestra real de un fotograma, y de paso se mide cuánto tarda en este equipo.
@@ -40,12 +40,12 @@ export async function hdDialog(m, c) {
       if (pv.width !== W) { pv.width = W; pv.height = H; paint(); } await u.run(draw, x, o.force); if (!alive || me !== run) return;
       if (fresh) { const s = performance.now(); await u.run(draw, x, o.force); per = (performance.now() - s) / 1000 + .012; if (!alive || me !== run) return; }
       hi.width = W; hi.height = H; hi.getContext('2d').drawImage(tmp, 0, 0); paint(); const fps = await rate(m); if (!alive || me !== run) return;
-      msg.textContent = `${W === m.w ? `${W} × ${H}, mismo tamaño.` : `De ${m.w} × ${m.h} a ${W} × ${H}.`} En este equipo tardará unos ${span(per * fps * (b - a))} para ${span(b - a)} de video.`; go.disabled = false;
-    } catch (e) { if (alive && me === run) { console.error(e); msg.textContent = e.message; } }
+      msg.textContent = `${W === m.w ? `${W} × ${H}, mismo tamaño.` : `De ${m.w} × ${m.h} a ${W} × ${H}.`} En este equipo tardará unos ${span(per * fps * (b - a))} para ${span(b - a)} de video.${per > 1.5 && o.kind !== 'basica' ? ' Si es mucho, elige una calidad más ligera.' : ''}`; go.disabled = false;
+    } catch (e) { if (alive && me === run && o.kind !== 'basica') { console.warn(e); if (be === 'gpu') { be = await noGpu(); const K = kinds(m, o.goal); if (!K[o.kind]) o.kind = K.rapida ? 'rapida' : 'basica'; } else o.kind = 'basica'; if (alive && me === run) { swap(); sample(true); } } else if (alive && me === run) { console.error(e); msg.textContent = e.message; } }
   };
-  const pick = () => select('Calidad', o.kind, kinds(m, o.goal), v => { o.kind = v; sample(true); }); let ks = pick();
+  const pick = () => select('Calidad', o.kind, kinds(m, o.goal), v => { o.kind = v; sample(true); }); let ks = pick(); const swap = () => { const q = pick(); ks.replaceWith(q); ks = q; };
   const d = dialog(h('h2', {}, 'Mejorar la imagen'), pv, h('input', { type: 'range', id: 'hdcut', min: 0, max: 1, step: .005, value: .5, 'aria-label': 'Comparar antes y después', oninput: e => { cut = +e.target.value; paint(); } }), h('div', { className: 'ba' }, h('span', {}, 'Antes'), h('span', {}, 'Después')),
-    select('Resultado', o.goal, G, v => { o.goal = +v; const K = kinds(m, o.goal); if (!K[o.kind]) o.kind = 'media'; const q = pick(); ks.replaceWith(q); ks = q; sample(true); }), ks, slider('Fuerza', () => o.force, v => { o.force = v; }, { min: .2, done: () => sample(false) }), msg, h('p', {}, top ? 'Úsalo si el video tiene bloques, ruido o se ve borroso. Si ya se ve nítido, puede alisar la piel: compara y baja la fuerza. El original se conserva.' : 'Si las caras quedan artificiales, baja la fuerza. El original se conserva.'),
+    select('Resultado', o.goal, G, v => { o.goal = +v; const K = kinds(m, o.goal); if (!K[o.kind]) o.kind = K.media ? 'media' : 'basica'; swap(); sample(true); }), ks, slider('Fuerza', () => o.force, v => { o.force = v; }, { min: .2, done: () => sample(false) }), msg, h('p', {}, top ? 'Úsalo si el video tiene bloques, ruido o se ve borroso. Si ya se ve nítido, puede alisar la piel: compara y baja la fuerza. El original se conserva.' : 'Si las caras quedan artificiales, baja la fuerza. El original se conserva.'),
     h('div', { className: 'row' }, h('button', { onclick: closeDlg }, 'Cancelar'), go));
   d.classList.add('hd'); const end = () => { alive = false; up?.close(); up = null; d.classList.remove('hd'); d.onclose = null; }; d.onclose = end; hdDialog.end = end; sample(true);
 }

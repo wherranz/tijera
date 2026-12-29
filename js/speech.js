@@ -1,4 +1,4 @@
-// Voz: silencios, transcripción por tramos y ayuda de Claude con el texto.
+// Voz: silencios y transcripción por tramos.
 import { total } from './model.js';
 import { mono16k } from './media.js';
 
@@ -24,7 +24,7 @@ function ask(j, msg, tr, want, onload) {
     j.w.onerror = e => no(Error(e.message || 'No se pudo iniciar el reconocimiento de voz')); j.w.postMessage(msg, tr || []);
   });
 }
-export async function transcribe({ model, lang, only, stage, partial }) {
+export async function transcribe({ model, lang, english, only, stage, partial }) {
   const keep = job?.model === model && job.ready ? job : null; if (!keep) stop();
   const me = job = keep || { model, w: null, off: false, ready: false }, alive = () => { if (me.off) throw Error('cancelado'); };
   stage('Preparando el audio', 0);
@@ -51,7 +51,7 @@ export async function transcribe({ model, lang, only, stage, partial }) {
     let b = Math.min(secs, a + 27);
     if (b < secs) { let best = b, v = 1e9; for (let i = (a + 14) * 50 | 0; i < b * 50; i++) { let m = 0; for (let j = -8; j <= 8; j++) m += db[i + j] ?? 0; if (m < v) { v = m; best = i / 50; } } b = best; }
     stage('Escuchando y escribiendo', a / secs);
-    const cut = pcm.slice(a * 16000 | 0, b * 16000 | 0), r = await ask(me, { type: 'run', audio: cut, lang, n: n++ }, [cut.buffer], 'words');
+    const cut = pcm.slice(a * 16000 | 0, b * 16000 | 0), r = await ask(me, { type: 'run', audio: cut, lang, english, n: n++ }, [cut.buffer], 'words');
     for (const x of r.words) {
       const t = x.w.trim(); if (!t || /^[\[(♪]/.test(t)) continue;
       const pv = words.at(-1);

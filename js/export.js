@@ -9,7 +9,7 @@ export async function codecs(w, h, bitrate) {
   const aac = async () => { if (await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192000 })) return true; try { const m = await import('@mediabunny/aac-encoder'); m.registerAacEncoder(); return await canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192000 }); } catch { return false; } };
   if (await canEncodeVideo('avc', o)) return { ext: 'mp4', v: 'avc', a: (await aac()) ? 'aac' : 'opus' };
   for (const v of ['vp9', 'vp8']) if (await canEncodeVideo(v, o)) return { ext: 'webm', v, a: 'opus' };
-  throw Error('Este navegador no puede crear video. Ábrelo en Chrome o Edge actualizado');
+  throw Error('Este navegador no puede crear video. Actualízalo, o usa Chrome, Edge, Firefox o Safari al día');
 }
 // Fuente de fotogramas de un clip: WebCodecs, o el reproductor del navegador si no puede.
 export function frames(c, times) {

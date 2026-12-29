@@ -30,4 +30,8 @@ export const select = (label, v, opts, fn) => { const s = h('select', { onchange
 // ---- Almacén local (IndexedDB) ----
 let db; const open = () => db ||= new Promise((ok, no) => { const r = indexedDB.open('tijera', 1); r.onupgradeneeded = () => { r.result.createObjectStore('kv'); r.result.createObjectStore('files'); }; r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const run = async (st, mode, f) => { const d = await open(); return new Promise((ok, no) => { const x = d.transaction(st, mode), r = f(x.objectStore(st)); x.oncomplete = () => ok(r.result); x.onerror = x.onabort = () => no(x.error); }); };
-export const store = { get: (s, k) => run(s, 'readonly', o => o.get(k)), set: (s, k, v) => run(s, 'readwrite', o => o.put(v, k)), del: (s, k) => run(s, 'readwrite', o => o.delete(k)), keys: s => run(s, 'readonly', o => o.getAllKeys()) };
+const put = (s, k, v) => run(s, 'readwrite', o => o.put(v, k));
+// Algunos navegadores (Safari en privado) no guardan archivos tal cual: se guarda su contenido y se rehace al leer.
+export const store = {
+  get: async (s, k) => { const v = await run(s, 'readonly', o => o.get(k)); return v?.raw instanceof ArrayBuffer ? new File([v.raw], v.name || '', { type: v.type }) : v; },
+  set: (s, k, v) => put(s, k, v).catch(async e => { if (!(v instanceof Blob) || e?.name === 'QuotaExceededError') throw e; return put(s, k, { raw: await v.arrayBuffer(), name: v.name, type: v.type }); }), del: (s, k) => run(s, 'readwrite', o => o.delete(k)), keys: s => run(s, 'readonly', o => o.getAllKeys()) };

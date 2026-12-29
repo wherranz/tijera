@@ -4,7 +4,8 @@ import { $, h, icon, toast, dialog, closeDlg, slider, check, select } from './ut
 import { CAPS, TITLES, FILTERS, FONTS, drawCap, drawTitle, capStyle } from './engine.js';
 import { TRANS } from './transitions.js';
 import { mono16k, audible } from './media.js';
-import { silences, transcribe, stop, claude } from './speech.js';
+import { silences, transcribe, stop } from './speech.js';
+import { best } from './moments.js';
 import { exportVideo } from './export.js';
 import { autoAll } from './crop.js';
 const { S, M, commit, clip, end, total, fmt } = Mo;
@@ -52,7 +53,8 @@ const PAN = {
     else {
       const voices = S.P.tracks.filter(t => S.P.clips.some(c => c.track === t.id && audible(c)));
       out.push(
-        select('Idioma de la voz', st.lang, { es: 'Español', en: 'Inglés', pt: 'Portugués', fr: 'Francés', it: 'Italiano', de: 'Alemán', '': 'Detectar' }, v => { st.lang = v; }),
+        select('Idioma de la voz', st.lang, { es: 'Español', en: 'Inglés', pt: 'Portugués', fr: 'Francés', it: 'Italiano', de: 'Alemán', '': 'Detectar' }, v => { st.lang = v; panel('subs'); }),
+        st.lang !== 'en' ? select('Escribir en', st.eng ? 'en' : '', { '': 'El mismo idioma', en: 'Inglés (traducir)' }, v => { st.eng = v === 'en'; }) : null,
         A.models.length > 1 ? select('Precisión', st.model, { small: 'Alta', base: 'Rápida' }, v => { st.model = v; panel('subs'); }) : null,
         h('p', {}, (st.model === 'small' && A.models.includes('small') ? 'Se equivoca menos, pero tarda más que el propio video. La primera vez descarga unos 180 MB.' : 'Termina antes, con más errores. La primera vez descarga unos 70 MB.') + ' Tu video no sale de aquí.'),
         voices.length > 1 ? select('Escuchar', st.voice, { '': 'Todas las pistas', ...Object.fromEntries(voices.map(t => [t.id, A.trackName(t)])) }, v => { st.voice = v; }) : null,
@@ -69,7 +71,6 @@ const PAN = {
       h('div', { className: 'row' }, h('label', { className: 'chk' }, 'Texto', h('input', { type: 'color', value: sty.color, oninput: e => { cp.color = e.target.value; live(); }, onchange: done })), h('label', { className: 'chk' }, 'Resalte', h('input', { type: 'color', value: sty.active, oninput: e => { cp.active = e.target.value; live(); }, onchange: done }))),
       check('Mayúsculas', sty.upper, v => { cp.upper = v ? 1 : 0; commit(); }));
     if (list.length) {
-      if (A.ai) out.push(h('h3', {}, 'Mejorar con Claude'), h('div', { className: 'row' }, h('button', { onclick: () => rewrite('Corrige la ortografía, tildes, puntuación y palabras mal oídas. No cambies el sentido ni el número de palabras salvo que sea imprescindible.') }, 'Corregir texto'), h('button', { onclick: () => rewrite('Traduce al inglés natural y breve.') }, 'Pasar a inglés'), h('button', { onclick: () => rewrite('Traduce al español natural y breve.') }, 'Pasar a español')));
       out.push(h('h3', {}, 'Archivo'), h('div', { className: 'row', style: 'margin-top:12px' }, h('button', { onclick: () => A.save(new Blob([Mo.toSRT()], { type: 'text/plain' }), 'srt.txt') }, 'Guardar SRT'), h('button', { onclick: () => { S.P.clips = S.P.clips.filter(c => c.type !== 'cap'); commit(); } }, 'Borrar todos')));
     }
     return out.filter(Boolean);
@@ -107,8 +108,8 @@ const PAN = {
     out.push(h('h3', {}, 'Quitar muletillas'), h('p', {}, caps ? 'Corta del video estas palabras. Escríbelas separadas por comas.' : 'Primero genera los subtítulos para encontrar las muletillas.'),
       ...(caps ? [h('input', { id: 'mul', value: st.mul, 'aria-label': 'Muletillas', style: 'margin-bottom:8px', onchange: e => { st.mul = e.target.value; panel('magia'); } }),
         h('button', { className: 'wide', id: 'mulgo', disabled: !mu.length, onclick: () => { const l = fillers(); A.pause(); for (const [a, b] of [...l].reverse()) Mo.cutRange(a, b); S.P.clips = S.P.clips.filter(c => c.type !== 'cap' || c.words.length); commit(); toast(`Quité ${l.length} muletillas`); } }, mu.length ? `Cortar ${mu.length} muletillas` : 'No hay ninguna')] : []));
-    out.push(h('h3', {}, 'Mejores momentos'), h('p', {}, !A.ai ? 'Claude lee los subtítulos y elige los fragmentos con más gancho. Está disponible al abrir la página en claude.ai.' : caps ? 'Claude lee los subtítulos y propone los fragmentos con más gancho para publicar en vertical.' : 'Primero genera los subtítulos; Claude los lee para elegir los fragmentos.'),
-      A.ai ? h('button', { className: 'wide', id: 'best', disabled: !caps, onclick: moments }, 'Buscar momentos') : null);
+    out.push(h('h3', {}, 'Mejores momentos'), h('p', {}, caps ? 'Busca los fragmentos con más gancho que se entienden solos, para publicar en vertical.' : 'Primero genera los subtítulos para encontrar los fragmentos con más gancho.'),
+      h('button', { className: 'wide', id: 'best', disabled: !caps, onclick: () => { st.moments = best(Mo.allWords(), total()); if (!st.moments.length) toast('No encontré fragmentos que se entiendan solos'); panel('magia'); } }, 'Buscar momentos'));
     for (const m of st.moments || []) out.push(h('div', { className: 'moment', style: 'margin-top:10px' }, h('b', {}, m.titulo), h('p', {}, `${fmt(m.inicio)} a ${fmt(m.fin)}. ${m.motivo}`), h('div', { className: 'row' }, h('button', { onclick: () => { A.seek(m.inicio); A.play(); } }, 'Ver'), h('button', { onclick: () => useMoment(m) }, 'Usar este'))));
     return out.filter(Boolean);
   },
@@ -257,7 +258,7 @@ async function generate() {
   const stage = (label, p) => { if (st.busy !== me) return; me.label = label; me.p = p; if ($('stg')) { $('stg').textContent = `${label}… ${Math.floor(p * 100)}%`; $('stp').style.width = p * 100 + '%'; } };
   try {
     const only = st.voice && S.P.tracks.some(t => t.id === st.voice) ? c => c.track === st.voice : null;
-    const w = await transcribe({ model: A.models.includes(st.model) ? st.model : 'base', lang: st.lang, only, stage, partial: ws => { if (st.busy !== me || !ws.length) return; Mo.setCaptions(ws); A.timeline(); A.draw(); } });
+    const w = await transcribe({ model: A.models.includes(st.model) ? st.model : 'base', lang: st.lang, english: st.eng && st.lang !== 'en', only, stage, partial: ws => { if (st.busy !== me || !ws.length) return; Mo.setCaptions(ws); A.timeline(); A.draw(); } });
     if (st.busy !== me) return; st.busy = null;
     if (!w?.length) toast('No encontré palabras en el audio'); else { Mo.setCaptions(w); st.view = 'texto'; st.a = st.b = -1; S.P.demo = false; toast(`Listo: ${w.length} palabras`); }
     commit();
@@ -272,30 +273,6 @@ function script() {
     const sum = on.reduce((q, [a, b]) => q + b - a, 0), warp = u => { for (const [a, b] of on) { if (u <= b - a) return a + u; u -= b - a; } return on.at(-1)[1]; };
     Mo.setCaptions(Mo.spread(list, 0, sum).map(w => { const a = warp(w.t + 1e-4), b = warp(w.t + w.d - 1e-4); return { ...w, t: a, d: Math.min(w.d, Math.max(.05, b - a)) }; })); closeDlg(); commit();
   } }, 'Crear subtítulos')));
-}
-const aiErr = e => toast(e?.code === 'rate_limited' ? 'Claude está ocupado. Espera un momento y repite.' : 'Claude no pudo responder. Inténtalo otra vez.', 5000);
-async function rewrite(what) {
-  const list = Mo.capClips(); toast('Claude está leyendo los subtítulos…', 60000);
-  try {
-    let n = 0;
-    for (let i = 0; i < list.length; i += 120) {
-      const part = list.slice(i, i + 120);
-      const r = await A.ai.json(`Estos son subtítulos consecutivos de un video, transcritos automáticamente. ${what}\nDevuelve SOLO un arreglo JSON de ${part.length} cadenas, una por línea y en el mismo orden, sin unir ni dividir líneas.\n${JSON.stringify(part.map(c => c.words.map(w => w.w).join(' ')))}`);
-      if (!Array.isArray(r) || r.length !== part.length) throw Error('formato');
-      part.forEach((c, k) => { const live = clip(c.id); if (live && typeof r[k] === 'string' && r[k].trim()) { Mo.setCapText(live, r[k]); n++; } });
-    }
-    commit(); toast(`Claude revisó ${n} frases`);
-  } catch (e) { console.error(e); commit(); aiErr(e); }
-}
-async function moments(ev) {
-  const b = ev.target; b.disabled = true; b.textContent = 'Claude está leyendo…'; const T = total(), pid = S.pid;
-  try {
-    const r = await A.ai.json(`Eres editor de clips cortos para redes. Esta es la transcripción de un video de ${Math.round(T)} segundos; cada línea empieza por su segundo de inicio.\n${Mo.capClips().map(c => `${c.start.toFixed(1)} ${c.words.map(w => w.w).join(' ')}`).join('\n')}\n\nElige hasta 6 fragmentos con gancho que se entiendan solos, de 15 a 75 segundos si el video lo permite, que empiecen y terminen en frase completa. Devuelve SOLO JSON: [{"inicio":segundos,"fin":segundos,"titulo":"menos de 8 palabras","motivo":"una frase corta en español"}], del mejor al peor.`);
-    if (pid !== S.pid) return;
-    st.moments = (Array.isArray(r) ? r : []).map(m => ({ inicio: Math.max(0, +m.inicio), fin: Math.min(T, +m.fin), titulo: String(m.titulo || 'Fragmento'), motivo: String(m.motivo || '') })).filter(m => m.fin - m.inicio > 1);
-    if (!st.moments.length) toast('No encontré fragmentos que se entiendan solos');
-  } catch (e) { console.error(e); aiErr(e); }
-  panel('magia');
 }
 function useMoment(m) {
   A.pause(); const T = total(); if (m.fin < T) Mo.cutRange(m.fin, T + 1); Mo.cutRange(0, m.inicio); S.P.ratio = '9:16'; st.moments = null; st.sil = null; S.sel = S.cut = null; A.seek(0); commit(); A.fit(); toast('Fragmento listo. Con Deshacer vuelves al video completo.', 5000);

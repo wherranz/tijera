@@ -11,4 +11,6 @@ NODE_PATH="$N" "$N/.bin/esbuild" "$D/js/face-worker.src.js" --bundle --minify --
 # Mejora de imagen: @websr/websr 0.2.0 (MIT). models/hd: websr/cnn-l, websr/gan-s y realesr-general-x4v3 (Real-ESRGAN, BSD-3-Clause), de github.com/sb2702/websr v0.1.0
 # Mejora de voz: @shiguredo/rnnoise-wasm 2025.1.5 (Apache-2.0; RNNoise, BSD-3-Clause)
 if [ -d "$N/@websr/websr" ]; then echo "export { default } from '@websr/websr';" | NODE_PATH="$N" "$N/.bin/esbuild" --bundle --minify --format=esm --outfile="$D/vendor/websr.js"; fi
+# Misma mejora para navegadores sin WebGPU: @websr/webgl (MIT), con websr/cnn-m, websr/cnn-s y Real-ESRGAN
+if [ -d "$N/@websr/webgl" ]; then echo "export { default } from '@websr/webgl';" | NODE_PATH="$N" "$N/.bin/esbuild" --bundle --minify --format=esm --outfile="$D/vendor/websr-gl.js"; fi
 if [ -d "$N/@shiguredo/rnnoise-wasm" ]; then NODE_PATH="$N" "$N/.bin/esbuild" "$D/js/voice-worker.src.js" --bundle --minify --format=iife --define:import.meta.url=self.location.href --define:window=self --outfile="$D/vendor/voice-worker.js"; fi

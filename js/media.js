@@ -31,6 +31,15 @@ export async function attachVoz(id, file) {
 }
 const clean = c => (c.voz && M.get(c.media)?.voz) || null;
 
+// Trozos de sonido desde un instante. Donde el navegador no descodifica audio por partes se usa el archivo ya descodificado entero.
+async function* slices(b, from) {
+  const sr = b.sampleRate; for (let p = Math.max(0, Math.floor(from * sr)); p < b.length; p += sr) { const n = Math.min(sr, b.length - p); yield { timestamp: p / sr, buffer: { sampleRate: sr, length: n, numberOfChannels: b.numberOfChannels, getChannelData: c => b.getChannelData(c).subarray(p, p + n) } }; }
+}
+const buffers = (a, from = 0) => (a.whole ? slices(a.whole, from) : new AudioBufferSink(a).buffers(from));
+async function whole(file) { if (file.size > 1.5e9) throw Error('archivo demasiado grande'); return { whole: await new OfflineAudioContext(2, 1, 48000).decodeAudioData(await file.arrayBuffer()) }; }
+// ¿Puede el reproductor del navegador mostrar este video?
+const plays = url => new Promise(ok => { const v = document.createElement('video'), z = setTimeout(() => ok(true), 8000), f = r => { clearTimeout(z); v.removeAttribute('src'); ok(r); }; v.muted = true; v.preload = 'auto'; v.onloadeddata = () => f(v.videoWidth > 0); v.onerror = () => f(false); v.src = url; });
+
 // Ondas y miniaturas, en segundo plano.
 export async function analyse(m, tick) {
   const r = M.get(m.id);
@@ -38,7 +47,9 @@ export async function analyse(m, tick) {
   const input = r.input = new Input({ formats: ALL_FORMATS, source: new BlobSource(r.file) });
   const v = m.kind === 'video' && await input.getPrimaryVideoTrack(), a = m.hasAudio && await input.getPrimaryAudioTrack();
   r.v = v && await v.canDecode().catch(() => false) ? v : null;
-  r.a = a && await a.canDecode().catch(() => false) ? a : null;
+  r.a = a && await a.canDecode().catch(() => false) ? a : a && await whole(r.file).catch(e => { console.warn(e); return null; });
+  if (v && !r.v && !await plays(r.url)) player.onbad(`Este navegador no puede leer la imagen de «${m.name}». Prueba con otro navegador o convierte el video a MP4 (H.264).`);
+  if (a && !r.a) player.onbad(`Este navegador no puede leer el sonido de «${m.name}».`);
   const film = async () => {
     if (!r.v) return;
     const n = Math.min(60, Math.max(2, Math.ceil(m.dur / 1.5))), ts = Array.from({ length: n }, (_, i) => (i + .5) * m.dur / n);
@@ -48,7 +59,7 @@ export async function analyse(m, tick) {
   const wave = async () => {
     if (!r.a) return;
     const pk = new Uint8Array(Math.ceil(m.dur * PPS) + 2); r.peaks = pk; let last = 0;
-    for await (const { buffer, timestamp } of new AudioBufferSink(r.a).buffers()) {
+    for await (const { buffer, timestamp } of buffers(r.a)) {
       const d = buffer.getChannelData(0), sr = buffer.sampleRate;
       for (let i = 0; i < d.length; i += 4) { const k = (timestamp + i / sr) * PPS | 0, q = Math.min(255, Math.abs(d[i]) * 255); if (k >= 0 && k < pk.length && q > pk[k]) pk[k] = q; }
       r.prog = Math.min(1, timestamp / m.dur);
@@ -86,7 +97,7 @@ export function gainAt(c, t, sp) {
 let ac = null, t0 = 0, c0 = 0;
 const pool = new Map();
 export const player = {
-  onframe() {},
+  onframe() {}, onbad() {},
   now() { return S.playing ? t0 + (ac && ac.state === 'running' ? ac.currentTime - c0 : (performance.now() - this.p0) / 1000) : S.t; },
   async play(limit) {
     if (S.playing) return;
@@ -155,7 +166,7 @@ class Fifo {                                              // cola de muestras es
 }
 export class Reader {                                            // lee un clip a la frecuencia de salida, con velocidad sin cambiar el tono
   constructor(c, from, rate) {
-    const r = M.get(c.media), it = new AudioBufferSink(clean(c)?.a || r.a).buffers(from); let pos = null;
+    const r = M.get(c.media), it = buffers(clean(c)?.a || r.a, from); let pos = null;
     this.rate = rate; this.speed = c.speed; this.p = 0; this.out = 0;
     this.f = new Fifo(async f => {
       const { value, done } = await it.next(); if (done) return false;

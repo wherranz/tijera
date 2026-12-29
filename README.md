@@ -8,7 +8,7 @@ Editor de video multipista que funciona en el navegador: cortes, audio separado,
 python3 -m http.server 8000
 ```
 
-Luego abre http://localhost:8000 en Chrome o Edge. No hace falta compilar nada.
+Luego abre http://localhost:8000 en tu navegador. No hace falta compilar nada.
 
 ## Estructura
 
@@ -21,7 +21,6 @@ Luego abre http://localhost:8000 en Chrome o Edge. No hace falta compilar nada.
 - `vendor/`: mediabunny, codificador AAC y motor de voz (se regenera con `build.sh`)
 - `models/`: Whisper base y small, comprimidos y partidos (se regenera con `pack-models.py`)
 
-Las funciones que usan Claude solo aparecen cuando la página se abre en claude.ai.
 
 ## Dependencias de `build.sh`
 
@@ -38,6 +37,10 @@ Las funciones que usan Claude solo aparecen cuando la página se abre en claude.
 ## Mejora de voz e imagen
 
 - **Voz** (`js/voice.js`, `js/voice-worker.src.js`): RNNoise quita el ruido y después se ecualiza, comprime e iguala el volumen a unos −16 LUFS. Crea una pista aparte y no toca el original.
-- **Imagen** (`js/hd.js`, `js/enhance.js`): sube los videos a 1080p o 4K, o limpia los que ya son HD, en la tarjeta gráfica con WebGPU. «Rápida» usa `websr/cnn-l`, «Equilibrada» usa `websr/gan-s` (derivada de Real-ESRGAN) y «Máxima» usa `realesr-general-x4v3` de Real-ESRGAN. Solo procesa el trozo usado y permite volver al original. La IA reconstruye detalle probable; no recupera lo que la cámara no grabó.
+- **Imagen** (`js/hd.js`, `js/enhance.js`): sube los videos a 1080p o 4K, o limpia los que ya son HD, en la tarjeta gráfica: con WebGPU si existe, y si no con WebGL (`vendor/websr-gl.js`). «Básica» no usa IA y funciona en cualquier equipo. «Rápida» usa `websr/cnn-l`, «Equilibrada» usa `websr/gan-s` (derivada de Real-ESRGAN) y «Máxima» usa `realesr-general-x4v3` de Real-ESRGAN. Solo procesa el trozo usado y permite volver al original. La IA reconstruye detalle probable; no recupera lo que la cámara no grabó.
 
-Licencias: WebSR (MIT), Real-ESRGAN (BSD-3-Clause), rnnoise-wasm (Apache-2.0) y RNNoise (BSD-3-Clause). Los textos están en `vendor/licencias/`.
+Licencias: WebSR y WebSR WebGL (MIT), Real-ESRGAN (BSD-3-Clause), rnnoise-wasm (Apache-2.0) y RNNoise (BSD-3-Clause). Los textos están en `vendor/licencias/`.
+
+## Navegadores
+
+Todo funciona en el navegador, sin cuentas ni servicios externos, en las versiones actuales de Chrome, Edge, Firefox y Safari. `js/moments.js` busca los mejores momentos con reglas locales sobre la transcripción. Si el navegador no descodifica audio por partes (Safari anterior al 26), se descodifica el archivo entero.
