@@ -128,3 +128,13 @@ dialog.hd{width:min(760px,calc(100vw - 32px))}#hdpv{width:auto;max-height:46vh;b
 #emos{display:grid;grid-template-columns:repeat(auto-fill,minmax(44px,1fr));gap:6px;margin-bottom:14px;max-height:44vh;overflow:auto}#emos button{font-size:22px;padding:4px}
 body.picking #frame,body.picking #frame *{cursor:crosshair!important}body.picking #view{outline:3px solid var(--hot)}
 @media(pointer:fine){#wbar #wmore{display:none}#wbar .row .star,#wbar .row #wemo{grid-column:span 3}}
+.lasso{position:absolute;z-index:4;border:1px solid var(--hot);background:color-mix(in srgb,var(--hot) 16%,transparent);pointer-events:none}.k.var u{display:none}
+.fil{font-size:13px;padding:6px 4px}.fil[aria-pressed=true]{box-shadow:inset 0 0 0 2px var(--hot)}
+.tr{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:8px;align-items:center;margin-bottom:8px;font-size:14px}.tr input{font-variant-numeric:tabular-nums}#tramo{margin-bottom:14px}#dura{margin:0}
+dialog.help{width:min(560px,calc(100vw - 32px))}.keys{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px 16px;margin:0;font-size:14px;align-items:center}.keys dd{margin:0;text-align:right;color:var(--dim)}.combo{white-space:nowrap}
+kbd{font:inherit;font-size:13px;color:var(--ink);background:var(--p3);border-radius:5px;padding:2px 7px;margin-left:3px}
+#ring{position:fixed;z-index:30;border-radius:12px;pointer-events:none;box-shadow:0 0 0 3px var(--hot),0 0 0 200vmax #0009;transition:left .25s,top .25s,width .25s,height .25s}
+#tour{position:fixed;z-index:31;width:min(320px,calc(100vw - 16px));background:var(--p1);color:var(--ink);border-radius:14px;padding:18px;box-shadow:0 12px 40px #0008;outline:0}#tour b{font-size:17px}#tour p{margin:6px 0 16px}
+#tour.hola{left:50%;top:64px;translate:-50% 0}.tf{display:flex;gap:8px;align-items:center}.tf span{flex:1;font-size:13px;color:var(--dim);white-space:nowrap}
+@media(max-width:660px){#help{display:none}}
+.k.var.sel::after{content:"";position:absolute;inset:0;border:3px solid var(--hot);border-radius:6px;pointer-events:none}

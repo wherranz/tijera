@@ -26,7 +26,7 @@ function search() {
 // Deja en el proyecto abierto solo ese fragmento, con su título y la marca de la iglesia si la tenía.
 async function carve(m, { ratio, title }) {
   const mk = hasMarca(); if (mk) strip(); const T = total(); if (m.fin < T) Mo.cutRange(m.fin, T + 1); if (m.inicio > 0) Mo.cutRange(0, m.inicio);
-  S.P.ratio = ratio;
+  S.P.ratio = ratio; S.P.range = null;
   if (title && m.titulo.trim()) { const c = Mo.makeClip('text', { preset: 'gancho', text: m.titulo.trim(), y: -.32, scale: .7, dur: Math.min(5, total()) }); Mo.place(c, null, 0); S.P.clips.push(c); }
   if (mk) await apply(true); else commit(); A.tidy();
 }
@@ -81,9 +81,9 @@ async function askExport(frame) {
   dialog(h('h2', {}, L.length === 1 ? 'Exportar 1 clip' : `Exportar ${L.length} clips`), h('p', {}, `Formato ${st.ratio}, ${fmt(secs)} en total.`), ...outFields(o, secs, st.ratio), h('div', { className: 'row', style: 'margin-top:16px' }, h('button', { onclick: closeDlg }, 'Cancelar'), h('button', { className: 'go', id: 'doclips', onclick: () => exportAll(frame, o) }, L.length === 1 ? 'Crear clip' : 'Crear clips')));
 }
 // Resolución, fotogramas y calidad, con lo que pesará el resultado. Lo usan las dos ventanas de exportar.
-export function outFields(o, dur = total(), ratio = S.P.ratio) {
+export function outFields(o, dur = total(), ratio = S.P.ratio, from = null) {
   const p = h('p', { id: 'peso' }), num = n => (n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(n / 1e6)) + ' MB');
-  const show = () => { const i = outInfo(o, dur, ratio); p.textContent = `Pesará hasta ${num(i.size)}.` + (i.same ? ` Ese tramo ocupa ${num(i.same)} en tu video original.` : '') + (i.tight ? ' Es muy largo: bajo un poco la calidad para que quepa en un solo archivo.' : i.less ? ' Lo exportas más pequeño que tu video: para no perder detalle, sube la resolución.' : ''); }; show();
+  const show = () => { const i = outInfo(o, dur, ratio, from); p.textContent = `Pesará hasta ${num(i.size)}.` + (i.same ? ` Ese tramo ocupa ${num(i.same)} en tu video original.` : '') + (i.tight ? ' Es muy largo: bajo un poco la calidad para que quepa en un solo archivo.' : i.less ? ' Lo exportas más pequeño que tu video: para no perder detalle, sube la resolución.' : ''); }; show();
   return [select('Resolución', o.res, { 720: '720p', 1080: '1080p', 2160: '4K' }, v => { o.res = +v; show(); }), select('Fotogramas', o.fps, { 24: '24 por segundo', 25: '25 por segundo', 30: '30 por segundo', 50: '50 por segundo', 60: '60 por segundo' }, v => { o.fps = +v; show(); }), select('Calidad', o.quality, { 0: 'Ligera, pesa poco', 1: 'Buena, como tu video', 2: 'Máxima, pesa más' }, v => { o.quality = +v; show(); }), p];
 }
 

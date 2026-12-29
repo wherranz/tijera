@@ -13,12 +13,18 @@ export const newProject = () => ({
 });
 
 // S.P es el proyecto vivo; M guarda lo que no se serializa (archivos, ondas, miniaturas).
-export const S = { pid: null, P: newProject(), t: 0, playing: false, sel: null, cut: null, hist: [], hi: -1 };
+export const S = { pid: null, P: newProject(), t: 0, playing: false, sel: null, many: [], cut: null, hist: [], hi: -1 };
 export const M = new Map();
 export const hooks = { change() {}, commit() {} };
 
 export const clip = id => S.P.clips.find(c => c.id === id);
 export const selClip = () => clip(S.sel);
+// Selección de varios: vale mientras el elemento principal (S.sel) siga dentro del grupo.
+export const sels = () => { const c = selClip(); if (!c) return []; return S.many.length > 1 && S.many.includes(S.sel) ? S.many.map(clip).filter(Boolean) : [c]; };
+export function pickAll(ids) { S.many = [...new Set(ids)]; S.cut = null; if (!S.many.includes(S.sel)) S.sel = S.many[0] || null; }
+export function toggle(id) { const l = sels().map(c => c.id); if (l.includes(id)) { const r = l.filter(k => k !== id); S.many = r; if (S.sel === id) S.sel = r[0] || null; } else { S.many = [...l, id]; S.sel = id; } S.cut = null; }
+// Tramo marcado para exportar.
+export const range = () => { const r = S.P.range; if (!r) return null; const a = Math.max(0, r[0]), b = Math.min(total(), r[1]); return b - a > .1 ? [a, b] : null; };
 export const mediaOf = c => S.P.media.find(m => m.id === c.media);
 export const trackOf = c => S.P.tracks.find(t => t.id === c.track);
 export const end = c => c.start + c.dur;
@@ -130,6 +136,7 @@ export function cutRange(a, b) {
   const fixed = S.P.clips.filter(c => ['entrada', 'logo', 'cierre'].includes(c.marca)); if (fixed.length) { a = Math.max(a, S.P.mshift || 0); S.P.clips = S.P.clips.filter(c => !fixed.includes(c)); }
   const L = b - a;
   if (L <= 0) { S.P.clips.push(...fixed); return; }
+  if (S.P.range) { const f = t => (t <= a ? t : t < b ? a : t - L), r = S.P.range.map(f); S.P.range = r[1] - r[0] > .1 ? r : null; }
   for (const c of [...S.P.clips]) if (c.start < a - 1e-6 && end(c) > a + 1e-6) splitClip(c, a);
   for (const c of [...S.P.clips]) if (c.start < b - 1e-6 && end(c) > b + 1e-6) splitClip(c, b);
   S.P.clips = S.P.clips.filter(c => !(c.start >= a - EPS && end(c) <= b + EPS));
@@ -216,7 +223,14 @@ export function spread(list, start, dur) {
   return list.map(x => { const d = dur * (x.w.length + 2) / sum, r = { ...x, t, d }; t += d; return r; });
 }
 const srtT = (t, sep) => { const m = Math.round(t * 1000), p = (n, l = 2) => String(n).padStart(l, '0'); return `${p(m / 36e5 | 0)}:${p((m / 6e4 | 0) % 60)}:${p((m / 1000 | 0) % 60)}${sep}${p(m % 1000, 3)}`; };
-export const toSRT = () => capClips().map((c, i) => `${i + 1}\n${srtT(c.start, ',')} --> ${srtT(end(c), ',')}\n${c.words.map(w => w.w).join(' ')}\n`).join('\n');
+const within = (a, b) => capClips().map(c => ({ s: Math.max(a, c.start) - a, e: Math.min(b, end(c)) - a, w: c.words.filter(w => c.start + w.t + w.d / 2 >= a && c.start + w.t + w.d / 2 < b).map(w => w.w) })).filter(c => c.w.length && c.e > c.s);
+export const toSRT = (a = 0, b = Infinity) => within(a, b).map((c, i) => `${i + 1}\n${srtT(c.s, ',')} --> ${srtT(c.e, ',')}\n${c.w.join(' ')}\n`).join('\n');
+// Texto corrido: párrafo nuevo tras una pausa larga, o al acabar una frase cuando el párrafo ya es largo.
+export function toText(a = 0, b = Infinity) {
+  const W = allWords().filter(w => w.t + w.d / 2 >= a && w.t + w.d / 2 < b); let o = '', n = 0;
+  W.forEach((w, i) => { o += w.w; n++; const nx = W[i + 1]; if (!nx) return; const stop = /[.!?…]["»”]?$/.test(w.w), gap = nx.t - w.t - w.d; if ((stop && (n > 70 || gap > 1.5)) || gap > 4) { o += '\n\n'; n = 0; } else o += ' '; });
+  return o && o + '\n';
+}
 export function fromSRT(txt) {
   const T = s => { const p = s.trim().replace(',', '.').split(':').map(Number); return p.reduce((a, b) => a * 60 + b, 0); };
   const out = [];

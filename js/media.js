@@ -230,22 +230,23 @@ export class Reader {                                            // lee un clip 
   }
   async read(n) { const q = this.q || this.f; await q.until(this.p + n); const s = this.p; this.p += n; return { l: i => q.at(0, s + i), r: i => q.at(1, s + i), end: () => q.forget(this.p) }; }
 }
-export async function* mix(dur, rate, only) {
+export async function* mix(dur, rate, only, from = 0) {
   await settled(); duckBuild();
   const cl = S.P.clips.filter(c => audible(c) && M.get(c.media)?.a && (!only || only(c))).map(c => ({ c, sp: span(c), rd: null }));
   const N = rate, tot = Math.ceil(dur * rate);
-  for (let p = 0; p < tot; p += N) {
+  const p0 = Math.round(from * rate);                    // dur es el final; el tiempo que devuelve cuenta desde from
+  for (let p = p0; p < tot; p += N) {
     const n = Math.min(N, tot - p), L = new Float32Array(n), R = new Float32Array(n);
     for (const k of cl) {
       const a = Math.max(p, Math.round(k.sp.s * rate)), b = Math.min(p + n, Math.round(k.sp.e * rate));
       if (b <= a) { if (k.rd && p > k.sp.e * rate) { k.rd.close(); k.rd = null; } continue; }
-      k.rd ||= new Reader(k.c, Math.max(0, srcTime(k.c, k.sp.s)), rate);
+      k.rd ||= new Reader(k.c, Math.max(0, srcTime(k.c, Math.max(k.sp.s, from))), rate);
       const d = await k.rd.read(b - a); let g = 0;
       for (let i = 0; i < b - a; i++) { if (i % 64 === 0) g = gainAt(k.c, (a + i) / rate, k.sp); L[a - p + i] += d.l(i) * g; R[a - p + i] += d.r(i) * g; }
       d.end();
     }
     for (const c of [L, R]) for (let i = 0; i < n; i++) { const v = c[i]; if (v > .9 || v < -.9) c[i] = Math.sign(v) * (.9 + .1 * Math.tanh((Math.abs(v) - .9) * 10)); }
-    yield { t: p / rate, L, R };
+    yield { t: (p - p0) / rate, L, R };
   }
   for (const k of cl) k.rd?.close();
 }

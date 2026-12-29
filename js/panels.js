@@ -1,4 +1,4 @@
-// Paneles: medios, subtítulos, texto, transiciones, automático, ajustes del clip y exportación.
+// Paneles: medios, subtítulos, texto, transiciones, automático, ajustes del clip.
 import { ink } from './theme.js';
 import * as Mo from './model.js';
 import { $, h, icon, toast, dialog, closeDlg, slider, check, select } from './util.js';
@@ -10,8 +10,9 @@ import { retry } from './fondo.js';
 import { CARDS } from './cards.js';
 import { churchPanel, cardOptions } from './iglesia.js';
 import { silences, transcribe, stop } from './speech.js';
-import { clipsPanel, forget, outFields } from './clips.js';
-import { exportVideo, startOpts } from './export.js';
+import { clipsPanel, forget } from './clips.js';
+import { groupPanel, selectFrom } from './grupo.js';
+import { helpButtons } from './guia.js';
 import { autoAll } from './crop.js';
 const { S, M, commit, clip, end, total, fmt } = Mo;
 let A;                                                    // acciones que presta ui.js
@@ -45,7 +46,7 @@ const PAN = {
           h('span', {}, m.name), m.dur ? h('em', {}, fmt(m.dur)) : null));
     })),
     h('h3', {}, 'Proyecto'),
-    h('div', { className: 'row' }, h('button', { onclick: () => A.projects() }, 'Mis proyectos'), h('button', { id: 'mnew', onclick: () => A.create().catch(() => A.blank()) }, 'Proyecto nuevo')),
+    h('div', { className: 'row' }, h('button', { onclick: () => A.projects() }, 'Mis proyectos'), h('button', { id: 'mnew', onclick: () => A.create().catch(() => A.blank()) }, 'Proyecto nuevo')), helpButtons(),
   ],
   subs: () => {
     const cp = S.P.caps, list = Mo.capClips(), sty = capStyle(cp);
@@ -78,7 +79,7 @@ const PAN = {
     if (list.length) out.push(h('h3', {}, 'Emojis'), h('p', {}, 'Pone un emoji sobre las palabras que lo piden, como «amor» o «oración». En Transcripción puedes cambiarlos palabra por palabra.'),
       h('div', { className: 'row' }, h('button', { id: 'emogo', onclick: () => { const n = addEmojis(); commit(); toast(n ? `Puse ${n} ${n === 1 ? 'emoji' : 'emojis'}` : 'No encontré más palabras con emoji'); } }, 'Poner emojis'), hasEmojis() ? h('button', { id: 'emono', onclick: () => { clearEmojis(); commit(); } }, 'Quitarlos') : null));
     if (list.length) {
-      out.push(h('h3', {}, 'Archivo'), h('div', { className: 'row', style: 'margin-top:12px' }, h('button', { onclick: () => A.save(new Blob([Mo.toSRT()], { type: 'text/plain' }), 'srt.txt') }, 'Guardar SRT'), h('button', { onclick: () => { S.P.clips = S.P.clips.filter(c => c.type !== 'cap'); commit(); } }, 'Borrar todos')));
+      out.push(h('h3', {}, 'Archivo'), h('div', { className: 'row', style: 'margin-top:12px' }, h('button', { onclick: () => A.save(new Blob([Mo.toSRT()], { type: 'text/plain' }), 'srt') }, 'Guardar SRT'), h('button', { onclick: () => { S.P.clips = S.P.clips.filter(c => c.type !== 'cap'); commit(); } }, 'Borrar todos')));
     }
     return out.filter(Boolean);
   },
@@ -123,7 +124,7 @@ const PAN = {
 };
 
 // ---- Texto de los subtítulos ----
-const drop = c => { S.P.clips = S.P.clips.filter(k => k !== c); if (S.sel === c.id) S.sel = null; commit(); };
+const drop = c => { S.many = []; S.P.clips = S.P.clips.filter(k => k !== c); if (S.sel === c.id) S.sel = null; commit(); };
 const jump = (e, prefix, i) => { if (e.key !== 'Enter' && e.key !== 'Tab') return; const to = i + (e.shiftKey ? -1 : 1); e.preventDefault(); e.target.blur(); const n = $(prefix + to); n?.focus(); n?.select(); };
 function textList(list) {
   const from = h('input', { id: 'rfrom', placeholder: 'Palabra mal oída', 'aria-label': 'Palabra que quieres cambiar' }), to = h('input', { id: 'rto', placeholder: 'Palabra correcta', 'aria-label': 'Palabra correcta' });
@@ -232,8 +233,9 @@ function backdrop(c) {
 // ---- Ajustes del elemento seleccionado ----
 export function props() {
   if (hold.props) return;
-  const p = $('props'), c = Mo.selClip(), o = { live, done }, y = p.scrollTop, same = p.dataset.c === (c?.id || ''); p.dataset.c = c?.id || '';
-  if (!c) { p.replaceChildren(h('h2', {}, 'Ajustes'), h('p', {}, 'Selecciona un clip para cambiar su tamaño, velocidad, volumen o color.'), h('label', { className: 'chk' }, 'Color de fondo', h('input', { type: 'color', value: S.P.bg, oninput: e => { S.P.bg = e.target.value; live(); }, onchange: done }))); return; }
+  const p = $('props'), c = Mo.selClip(), o = { live, done }, y = p.scrollTop, was = p.dataset.c, same = p.dataset.c === (c?.id || ''); p.dataset.c = c?.id || '';
+  const g = Mo.sels(); if (g.length > 1) { p.dataset.c = 'varios'; p.replaceChildren(...groupPanel(g)); if (was === 'varios') p.scrollTop = y; return; }
+  if (!c) { p.replaceChildren(h('h2', {}, 'Ajustes'), h('p', {}, 'Selecciona un clip para cambiar su tamaño, velocidad, volumen o color.'), h('button', { className: 'wide', id: 'sigue', onclick: () => selectFrom(S.t) }, 'Seleccionar todo lo que sigue al cursor'), h('label', { className: 'chk' }, 'Color de fondo', h('input', { type: 'color', value: S.P.bg, oninput: e => { S.P.bg = e.target.value; live(); }, onchange: done }))); return; }
   const m = c.media && Mo.mediaOf(c), k = [], set = (key, r = 1) => v => { c[key] = v; }, P = () => Mo.posed(c, S.t), pset = key => v => { (c.kf?.length ? Mo.keyAt(c, S.t) : c)[key] = v; };
   k.push(h('h2', {}, c.type === 'cap' ? 'Subtítulo' : c.type === 'text' ? 'Texto' : m?.name || 'Clip'));
   if (c.type === 'cap') k.push(h('p', {}, 'Escribe encima para cambiar una palabra o bórrala con la equis.'), wordList(c), h('button', { className: 'wide', style: 'margin-top:12px', onclick: () => { st.view = 'texto'; A.tab('subs'); } }, 'Ver la transcripción'), h('button', { className: 'wide', onclick: () => drop(c) }, 'Borrar esta frase'));
@@ -317,23 +319,4 @@ export function reset() { st.sil = null; }
 export async function voiceReady() {
   // Si algún clip con voz mejorada se alargó, se completa antes de exportar.
   const vz = S.P.media.filter(m => S.P.clips.some(c => c.media === m.id && c.voz && audible(c) && !vozOk(c))); for (const m of vz) await A.voiceJob([m], true, m.voz || 'natural');
-}
-export async function exportDialog() {
-  await voiceReady();
-  if (!S.P.clips.length) return toast('Añade algo a la línea de tiempo primero');
-  A.pause(); const o = await startOpts();
-  dialog(h('h2', {}, 'Exportar video'), h('p', {}, `Formato ${S.P.ratio}, ${fmt(total(), 1)} de duración.`),
-    ...outFields(o),
-    h('div', { className: 'row', style: 'margin-top:16px' }, h('button', { onclick: closeDlg }, 'Cancelar'), h('button', { className: 'go', id: 'doexport', onclick: () => go(o) }, 'Crear video')));
-}
-async function go(o) {
-  const ctl = new AbortController(), pv = h('canvas', { width: 270, height: 270 * Mo.RATIOS[S.P.ratio][1] / Mo.RATIOS[S.P.ratio][0] | 0 }), bar = h('i'), msg = h('p', {}, 'Preparando…'), t0 = performance.now();
-  const d = dialog(h('h2', {}, 'Creando tu video'), pv, h('div', { className: 'bar' }, bar), msg, h('button', { className: 'wide', onclick: () => ctl.abort() }, 'Cancelar'));
-  d.oncancel = e => { e.preventDefault(); };
-  try {
-    const r = await exportVideo({ ...o, signal: ctl.signal, onprog: (p, cv) => { bar.style.width = p * 100 + '%'; pv.getContext('2d').drawImage(cv, 0, 0, pv.width, pv.height); const left = (performance.now() - t0) / 1000 / p * (1 - p); msg.textContent = `${Math.round(p * 100)}%` + (p > .04 && p < 1 ? `, quedan unos ${left > 90 ? Math.round(left / 60) + ' min' : Math.ceil(left) + ' s'}` : ''); } });
-    window.lastExport = r;
-    const v = h('video', { src: URL.createObjectURL(r.blob), controls: true, playsInline: true, style: 'display:block;margin:0 auto 12px;max-width:100%;max-height:48vh' });
-    dialog(h('h2', {}, 'Tu video está listo'), v, h('p', {}, `${r.W} × ${r.H}, ${(r.blob.size / 1e6).toFixed(1)} MB, ${r.ext.toUpperCase()}` + (r.ext === 'webm' ? '. Para obtener MP4 usa Chrome o Edge.' : '')), h('div', { className: 'row' }, h('button', { onclick: closeDlg }, 'Seguir editando'), h('button', { className: 'go', onclick: () => A.save(r.blob, r.ext) }, 'Guardar video'))).oncancel = null;
-  } catch (e) { closeDlg(); if (e.name !== 'AbortError') { console.error(e); toast('No pude crear el video. ' + e.message, 8000); } }
 }

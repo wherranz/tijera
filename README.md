@@ -75,3 +75,9 @@ Todo funciona en el navegador, sin cuentas ni servicios externos, en las version
 - **Música**: `c.duck` es cuánto baja. `duckBuild()` en `js/media.js` saca de la onda de los demás clips cuándo se habla; la vista previa y la exportación usan la misma curva.
 - **Emojis**: se guardan en la palabra (`w.e`), en `js/emojis.js`. Los dibuja la tipografía de emojis de cada sistema.
 - **Fondo**: `js/fondo.js` recorta personas con PP-HumanSeg (Apache-2.0, [opencv_zoo](https://github.com/opencv/opencv_zoo)). `models/persona.bin` se prepara con `pack-persona.py`, que redondea los pesos a 7 bits para que ocupe menos.
+
+## Comodidad
+
+- **Varios clips**: `S.many` guarda la selección y `Mo.sels()` la devuelve. Las acciones comunes están en `js/grupo.js`.
+- **Exportar**: `js/salida.js` es la ventana. `P.range` es el tramo marcado; `exportVideo`, `exportAudio`, `toSRT` y `toText` aceptan inicio y final.
+- **Ayuda**: la lista de atajos y el recorrido están en `js/guia.js`. Al añadir un atajo en `js/ui.js`, añádelo también a `KEYS`.
