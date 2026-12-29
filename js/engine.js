@@ -6,7 +6,7 @@ import { panes, cropAt } from './layout.js';
 export const FONTS = { 'Oswald': 700, 'Montserrat': 900, 'Anton': 400, 'Poppins': 800, 'Bebas Neue': 400, 'Archivo Black': 400, 'Luckiest Guy': 400, 'Bangers': 400, 'Permanent Marker': 400, 'Lora': 700, 'Rubik': 800 };
 export const CAPS = {
   // La palabra que suena crece y empuja a las demás; todas comparten la línea base.
-  mensaje:  { n: 'Mensaje', font: 'Oswald', upper: 1, color: '#ffffff', active: '#2a5dc3', stroke: '#000000', sw: .15, soft: 1, mode: 'color', grow: 1.32, size: .667, gap: .24, lh: 1.51, base: .405, max: .8 },
+  mensaje:  { n: 'Iglesia', font: 'Oswald', upper: 1, color: '#ffffff', active: '#2a5dc3', stroke: '#000000', sw: .15, soft: 1, mode: 'color', grow: 1.32, size: .667, gap: .24, lh: 1.51, base: .405, max: .8 },
   impacto:  { n: 'Impacto', font: 'Montserrat', upper: 1, color: '#ffffff', active: '#ffe14d', stroke: '#000000', sw: .16, mode: 'color', pop: 1 },
   caja:     { n: 'Caja', font: 'Poppins', upper: 0, color: '#ffffff', active: '#e8362b', stroke: '#000000', sw: .08, mode: 'box' },
   karaoke:  { n: 'Karaoke', font: 'Montserrat', upper: 1, color: '#ffffff', active: '#39e08a', stroke: '#000000', sw: .14, mode: 'karaoke' },
