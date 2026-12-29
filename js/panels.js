@@ -4,7 +4,7 @@ import * as Mo from './model.js';
 import { $, h, icon, toast, dialog, closeDlg, slider, check, select } from './util.js';
 import { CAPS, TITLES, FILTERS, FONTS, drawCap, drawTitle, capStyle } from './engine.js';
 import { TRANS } from './transitions.js';
-import { mono16k, audible, vozOk } from './media.js';
+import { listen, audible, vozOk } from './media.js';
 import { silences, transcribe, stop } from './speech.js';
 import { best } from './moments.js';
 import { exportVideo } from './export.js';
@@ -104,7 +104,7 @@ const PAN = {
       h('h3', {}, 'Quitar silencios'),
       slider('Pausa mínima', () => st.min, v => { st.min = v; }, { min: .25, max: 2, step: .05, f: v => v.toFixed(2) + ' s', done: () => { st.sil = null; panel('magia'); } })];
     if (st.sil) { const s = st.sil.reduce((a, [x, y]) => a + y - x, 0); out.push(h('p', {}, st.sil.length ? `Encontré ${st.sil.length} pausas. El video quedará ${s.toFixed(1)} segundos más corto.` : 'No hay pausas de esa duración.'), st.sil.length ? h('button', { className: 'go wide', onclick: () => { for (const [a, b] of [...st.sil].reverse()) Mo.cutRange(a, b); toast(`Quité ${st.sil.length} pausas`); st.sil = null; commit(); } }, 'Quitar pausas') : null); }
-    else out.push(h('button', { className: 'wide', id: 'findsil', disabled: !S.P.clips.some(audible), onclick: async e => { e.target.disabled = true; e.target.textContent = 'Escuchando…'; try { st.sil = silences(await mono16k(total()), st.min).list; } catch (x) { toast('No pude leer el audio'); console.error(x); } panel('magia'); } }, 'Buscar pausas'));
+    else out.push(h('button', { className: 'wide', id: 'findsil', disabled: !S.P.clips.some(audible), onclick: async e => { e.target.disabled = true; e.target.textContent = 'Escuchando…'; try { st.sil = silences(await listen(total(), null, null, false), st.min).list; } catch (x) { toast('No pude leer el audio'); console.error(x); } panel('magia'); } }, 'Buscar pausas'));
     const mu = caps ? fillers() : [];
     out.push(h('h3', {}, 'Quitar muletillas'), h('p', {}, caps ? 'Corta del video estas palabras. Escríbelas separadas por comas.' : 'Primero genera los subtítulos para encontrar las muletillas.'),
       ...(caps ? [h('input', { id: 'mul', value: st.mul, 'aria-label': 'Muletillas', style: 'margin-bottom:8px', onchange: e => { st.mul = e.target.value; panel('magia'); } }),
@@ -270,7 +270,7 @@ function script() {
   dialog(h('h2', {}, 'Pegar guion'), h('p', {}, 'Reparto las palabras sobre los momentos con voz. Luego puedes ajustar cada frase.'), ta, h('div', { className: 'row' }, h('button', { onclick: closeDlg }, 'Cancelar'), h('button', { className: 'go', onclick: async e => {
     const list = ta.value.trim().split(/\s+/).filter(Boolean).map(w => ({ w })); if (!list.length) return; e.target.disabled = true;
     const T = total() || list.length * .4; let on = [[0, T]];
-    if (S.P.clips.some(audible)) { const s = silences(await mono16k(T), .35, .05).list; on = []; let a = 0; for (const [x, y] of s) { if (x - a > .1) on.push([a, x]); a = y; } if (T - a > .1) on.push([a, T]); if (!on.length) on = [[0, T]]; }
+    if (S.P.clips.some(audible)) { const s = silences(await listen(T, null, null, false), .35, .05).list; on = []; let a = 0; for (const [x, y] of s) { if (x - a > .1) on.push([a, x]); a = y; } if (T - a > .1) on.push([a, T]); if (!on.length) on = [[0, T]]; }
     const sum = on.reduce((q, [a, b]) => q + b - a, 0), warp = u => { for (const [a, b] of on) { if (u <= b - a) return a + u; u -= b - a; } return on.at(-1)[1]; };
     Mo.setCaptions(Mo.spread(list, 0, sum).map(w => { const a = warp(w.t + 1e-4), b = warp(w.t + w.d - 1e-4); return { ...w, t: a, d: Math.min(w.d, Math.max(.05, b - a)) }; })); closeDlg(); commit();
   } }, 'Crear subtítulos')));

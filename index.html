@@ -3,7 +3,8 @@
 <title>Tijera editor de video</title>
 <meta name="claude:search" content="Editor de video multipista que funciona en el navegador, parecido a CapCut y Opus Clip. Permite recortar y unir videos, separar y mover el audio, añadir transiciones, títulos, filtros y música, crear subtítulos animados palabra por palabra a partir de la voz, quitar silencios, encontrar los mejores momentos y exportar en MP4. Vista previa, línea de tiempo y varios temas de color, claros y oscuros.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Bangers&family=Bebas+Neue&family=Instrument+Sans:wght@400;500;600;700&family=Lora:wght@700&family=Luckiest+Guy&family=Montserrat:wght@900&family=Oswald:wght@700&family=Permanent+Marker&family=Poppins:wght@800&family=Rubik:wght@800&display=swap">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="iconos/192.png"><link rel="apple-touch-icon" href="iconos/192.png">
+<link rel="stylesheet" crossorigin href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Bangers&family=Bebas+Neue&family=Instrument+Sans:wght@400;500;600;700&family=Lora:wght@700&family=Luckiest+Guy&family=Montserrat:wght@900&family=Oswald:wght@700&family=Permanent+Marker&family=Poppins:wght@800&family=Rubik:wght@800&display=swap">
 <meta name="theme-color" id="tcolor" content="#1f2021">
 <script>try{var t=localStorage.getItem('tijera-tema')||'carbon';document.documentElement.dataset.tema=t==='auto'?matchMedia('(prefers-color-scheme: light)').matches?'claro':'carbon':t}catch(e){}</script>
 <link rel="stylesheet" href="css/app.css">
@@ -31,7 +32,7 @@
   <div id="tools"></div>
   <div id="scroll"><div id="ruler"><canvas></canvas></div><div id="lanes"></div><div id="head"><b></b></div></div>
 </section>
-<input id="pick" type="file" multiple accept="video/*,audio/*,image/*,.mkv,.mov" hidden><input id="picksrt" type="file" accept=".srt,.vtt,.txt" hidden>
-<dialog id="dlg"></dialog><div id="toast" role="status"></div><div id="drop" hidden>Suelta aquí tus videos, música o fotos</div>
+<input id="pick" type="file" multiple accept="video/*,audio/*,image/*,.mkv,.mov,.tijera" hidden><input id="picksrt" type="file" accept=".srt,.vtt,.txt" hidden>
+<dialog id="dlg"></dialog><input id="pickback" type="file" hidden><div id="toast" role="status"></div><div id="drop" hidden>Suelta aquí tus videos, música o fotos</div>
 <script type="module" src="js/ui.js"></script>
 </body></html>

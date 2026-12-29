@@ -2,7 +2,7 @@
 import { Output, Mp4OutputFormat, WebMOutputFormat, BufferTarget, CanvasSource, AudioBufferSource, VideoSampleSink, canEncodeVideo, canEncodeAudio } from 'mediabunny';
 import { S, M, RATIOS, total, mediaOf, srcTime } from './model.js';
 import { plan, visuals, render } from './engine.js';
-import { mix, audible } from './media.js';
+import { settled, mix, audible } from './media.js';
 
 export async function codecs(w, h, bitrate) {
   const o = { width: w, height: h, bitrate };
@@ -20,6 +20,7 @@ export function frames(c, times) {
   return { async next() { if (el.readyState < 1) await new Promise((ok, no) => { el.onloadeddata = ok; el.onerror = () => no(Error(`No pude leer «${m.name}»`)); el.load(); }); const t = times[i++]; if (Math.abs(el.currentTime - t) > .004 || i === 1) await seek(t); return { w: el.videoWidth, h: el.videoHeight, draw: (x, a, b, w, h) => x.drawImage(el, a, b, w, h) }; }, close() { el.removeAttribute('src'); el.load(); } };
 }
 export async function exportVideo({ res, fps, quality, onprog, signal }) {
+  await settled();
   const k = res / 1080, [W, H] = RATIOS[S.P.ratio].map(v => Math.round(v * k / 2) * 2), dur = total(), N = Math.max(1, Math.ceil(dur * fps - 1e-6));
   const bitrate = Math.round(W * H * fps * [.07, .11, .18][quality]), cd = await codecs(W, H, bitrate);
   const need = new Map();

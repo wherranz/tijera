@@ -46,13 +46,19 @@ async function whole(file) { if (file.size > 1.5e9) throw Error('archivo demasia
 const plays = url => new Promise(ok => { const v = document.createElement('video'), z = setTimeout(() => ok(true), 8000), f = r => { clearTimeout(z); v.removeAttribute('src'); ok(r); }; v.muted = true; v.preload = 'auto'; v.onloadeddata = () => f(v.videoWidth > 0); v.onerror = () => f(false); v.src = url; });
 
 // Ondas y miniaturas, en segundo plano.
+// Espera a que se sepa qué imagen y qué sonido tiene cada archivo: recién abierto un proyecto, aún no se sabe.
+export const settled = () => Promise.all([...M.values()].map(r => r.busy));
 export async function analyse(m, tick) {
-  const r = M.get(m.id);
+  const r = M.get(m.id); let free; r.busy = new Promise(ok => { free = ok; });
+  try { return await study(m, r, tick, free); } finally { free(); }
+}
+async function study(m, r, tick, free) {
   if (m.kind === 'image') { r.bmp = await createImageBitmap(r.file); r.thumbs = [{ t: 0, c: r.bmp }]; tick(); return; }
   const input = r.input = new Input({ formats: ALL_FORMATS, source: new BlobSource(r.file) });
   const v = m.kind === 'video' && await input.getPrimaryVideoTrack(), a = m.hasAudio && await input.getPrimaryAudioTrack();
   r.v = v && await v.canDecode().catch(() => false) ? v : null;
   r.a = a && await a.canDecode().catch(() => false) ? a : a && await whole(r.file).catch(e => { console.warn(e); return null; });
+  free();
   if (v && !r.v && !await plays(r.url)) player.onbad(`Este navegador no puede leer la imagen de «${m.name}». Prueba con otro navegador o convierte el video a MP4 (H.264).`);
   if (a && !r.a) player.onbad(`Este navegador no puede leer el sonido de «${m.name}».`);
   const film = async () => {
@@ -201,6 +207,7 @@ export class Reader {                                            // lee un clip 
   async read(n) { const q = this.q || this.f; await q.until(this.p + n); const s = this.p; this.p += n; return { l: i => q.at(0, s + i), r: i => q.at(1, s + i), end: () => q.forget(this.p) }; }
 }
 export async function* mix(dur, rate, only) {
+  await settled();
   const cl = S.P.clips.filter(c => audible(c) && M.get(c.media)?.a && (!only || only(c))).map(c => ({ c, sp: span(c), rd: null }));
   const N = rate, tot = Math.ceil(dur * rate);
   for (let p = 0; p < tot; p += N) {
@@ -218,8 +225,18 @@ export async function* mix(dur, rate, only) {
   }
   for (const k of cl) k.rd?.close();
 }
-export async function mono16k(dur, only, prog) {
-  const o = new Float32Array(Math.ceil(dur * 16000));
-  for await (const { t, L, R } of mix(dur, 16000, only)) { const p = Math.round(t * 16000); for (let i = 0; i < L.length; i++) o[p + i] = (L[i] + R[i]) / 2; prog?.(t / dur); }
-  return o;
+// Oye la línea de tiempo a 16 kHz sin tenerla entera en memoria: guarda el volumen cada 20 ms y, si hacen falta, las muestras en trozos de un minuto.
+export async function listen(dur, only, prog, keep = true) {
+  const F = 320, B = 60 * 16000, len = Math.ceil(dur * 16000), db = new Float32Array(Math.floor(len / F)), parts = []; let buf = keep && new Int16Array(Math.min(B, len)), n = 0;
+  for await (const { t, L, R } of mix(dur, 16000, only)) {
+    const p = Math.round(t * 16000);
+    for (let i = 0; i < L.length; i++) {
+      const v = (L[i] + R[i]) / 2, k = (p + i) / F | 0; if (k < db.length) db[k] += v * v;
+      if (keep) { buf[n++] = Math.max(-1, Math.min(1, v)) * 32767; if (n === buf.length) { parts.push(new Blob([buf])); n = 0; buf = new Int16Array(Math.min(B, Math.max(0, len - p - i - 1))); } }
+    }
+    prog?.(t / dur);
+  }
+  for (let i = 0; i < db.length; i++) db[i] = 10 * Math.log10(db[i] / F + 1e-10);
+  const all = new Blob(parts);
+  return { db, secs: len / 16000, async cut(a, b) { const q = new Int16Array(await all.slice((a * 16000 | 0) * 2, (b * 16000 | 0) * 2).arrayBuffer()); return Float32Array.from(q, v => v / 32767); } };
 }

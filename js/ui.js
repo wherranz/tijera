@@ -8,6 +8,7 @@ import * as Pa from './panels.js';
 import { claude } from './speech.js';
 import { demo } from './demo.js';
 import * as Pr from './projects.js';
+import { isBackup } from './backup.js';
 import { voiceJob, hdDialog, hdBack, autoLight, setEnhanceActions } from './enhance.js';
 import { newLay, panes, cropAt, setCrop } from './layout.js';
 import { cropDialog, setCropActions, subject, framed } from './crop.js';
@@ -34,8 +35,8 @@ const A = {
   target() { const c = clip(S.cut) || (Mo.selClip() && 'trans' in Mo.selClip() ? Mo.selClip() : null); if (c) return c; const q = S.P.clips.filter(k => 'trans' in k && Mo.prevOf(k)); return q.sort((a, b) => Math.abs(a.start - S.t) - Math.abs(b.start - S.t))[0] || null; },
   preview(c) { A.seek(Math.max(0, c.start - 1)); A.play(); const stop = c.start + 1; const f = () => { if (!S.playing) return; if (player.now() > stop) return A.pause(); requestAnimationFrame(f); }; setTimeout(f, 400); },
   detach(c) { const m = Mo.mediaOf(c); if (!m?.hasAudio || c.type !== 'video' || c.silent) return toast('Selecciona un video que tenga sonido'); const a = Mo.makeClip('audio', { media: c.media, in: c.in, dur: c.dur, speed: c.speed, vol: c.vol, voz: c.voz, fadeIn: c.fadeIn, fadeOut: c.fadeOut }); c.silent = true; Mo.place(a, null, c.start); S.P.clips.push(a); S.sel = a.id; commit(); toast('Audio separado. Arrástralo para moverlo respecto al video.', 4500); },
-  async save(blob, ext) {
-    const f = (S.P.name || 'video').replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.' + ext;
+  async save(blob, ext, name = S.P.name) {
+    const f = (name || 'video').replace(/[\\/:*?"<>|]+/g, ' ').trim() + '.' + ext;
     if (window.claude) { const d = await claude('downloads'); if (!d) return toast('Esta vista no permite guardar archivos. Abre la página en claude.ai desde un navegador.', 6000); try { await d.save({ filename: f, data: blob }); toast('Archivo guardado'); } catch (e) { if (e.code !== 'declined') toast('No se pudo guardar: ' + e.message, 6000); } }
     else { const a = h('a', { href: URL.createObjectURL(blob), download: f }); a.click(); }
   },
@@ -69,7 +70,7 @@ Object.assign(A, {
   async after() { const l = await Pr.list(); if (l.length) await A.open(l[0].id); else await A.create(); },
 });
 async function addFiles(files, at) {
-  files = [...files]; if (!files.length) return;
+  files = [...files]; const bk = files.filter(isBackup); files = files.filter(f => !isBackup(f)); for (const f of bk) await Pr.restore(f); if (!files.length) return;
   if (S.P.demo) fresh(await Pr.freshName());
   navigator.storage?.persist?.().catch(() => {});       // pide que el navegador no lo borre por su cuenta
   const pid = S.pid; let first = true;
@@ -260,6 +261,7 @@ async function boot() {
   $('name').onchange = e => { S.P.name = e.target.value.trim() || 'Mi video'; commit(); };
   $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.().catch(() => toast('Aquí no se puede usar pantalla completa')));
   $('pick').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
+  $('pickback').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) Pr.restore(f); };
   $('picksrt').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; const w = Mo.fromSRT(await f.text()); if (!w.length) return toast('Ese archivo no tiene subtítulos SRT'); Mo.setCaptions(w); commit(); toast('Subtítulos cargados'); };
   $('grip').onpointerdown = e => { const y = e.clientY, h0 = $('time').offsetHeight, g = $('grip'); g.setPointerCapture(e.pointerId); g.onpointermove = m => { document.body.style.setProperty('--th', Math.max(150, Math.min(innerHeight - 260, h0 + y - m.clientY)) + 'px'); }; g.onpointerup = () => { g.onpointermove = null; }; };
   new ResizeObserver(() => { size(); timeline(); }).observe($('frame')); new ResizeObserver(timeline).observe(sc);
@@ -280,5 +282,7 @@ async function boot() {
   if (!window.VideoEncoder || !window.VideoDecoder) toast('Este navegador es antiguo y no podrá exportar. Actualízalo, o usa Chrome, Edge, Firefox o Safari al día.', 12000);
   Promise.all(Object.entries(FONTS).map(([f, w]) => document.fonts.load(`${w} 40px "${f}"`, 'Añ').catch(() => {}))).then(() => { draw(); if (tab !== 'medios') Pa.panel(tab); });
 }
+// Copia para abrir sin internet. Dentro de otra página (claude.ai) no hace falta ni se puede.
+if (self === top && !window.claude) try { navigator.serviceWorker?.register('sw.js').then(() => navigator.serviceWorker.ready).then(r => setTimeout(() => r.active?.postMessage('resto'), 8000)).catch(e => console.warn('Sin copia para usar sin internet:', e.message)); } catch { }
 window.tijera = { S, A, Mo, M, addFiles };
 boot();

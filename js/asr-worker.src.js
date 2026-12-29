@@ -3,7 +3,7 @@ import { pipeline, env } from '@huggingface/transformers';
 let base = '';
 const real = self.fetch.bind(self);
 const memo = new Map();
-let man = null, got = 0, all = 1;
+let man = null, got = 0, all = 1, kept = true;
 const stat = () => postMessage({ type: 'load', p: Math.min(1, got / all), got, all });
 // Cada parte descargada se guarda: si se cancela o se corta, se continúa desde ahí.
 const store = async () => { try { return await caches.open('tijera-voz-1'); } catch { return null; } };
@@ -15,7 +15,7 @@ async function grab(url) {
     try {
       const r = await real(url); if (!r.ok) throw Error('HTTP ' + r.status);
       const rd = r.body.getReader(), out = []; for (;;) { const { done, value } = await rd.read(); if (done) break; out.push(value); mine += value.length; got += value.length; stat(); }
-      const b = new Blob(out); await c?.put(url, new Response(b)).catch(() => {}); return [b];
+      const b = new Blob(out); await (c ? c.put(url, new Response(b)) : Promise.reject()).catch(() => { kept = false; }); return [b];
     } catch (e) { got -= mine; stat(); if (n >= 3) throw Error('Se cortó la descarga. Revisa tu conexión y vuelve a intentarlo'); await new Promise(z => setTimeout(z, 1000 * 2 ** n)); }
   }
 }
@@ -31,7 +31,7 @@ const joined = async (u, init) => {
 };
 self.fetch = joined; env.fetch = joined;
 Object.assign(env, { allowRemoteModels: false, allowLocalModels: true, localModelPath: '/models/', useBrowserCache: false, useWasmCache: false });
-env.backends.onnx.wasm.numThreads = self.crossOriginIsolated ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+env.backends.onnx.wasm.numThreads = 1;                      // se reparte por trozos entre varios trabajadores (speech.js)
 env.backends.onnx.wasm.wasmPaths = undefined;                 // usa el motor empaquetado, no el del CDN
 self.onunhandledrejection = e => postMessage({ type: 'error', message: String(e.reason?.message || e.reason) });
 let pipe = null, id = null;
@@ -44,7 +44,7 @@ onmessage = async ({ data: d }) => {
       env.backends.onnx.wasm.wasmBinary = await new Blob(await grab(base + 'vendor/ort.wasm?v=' + man.wasmSize)).arrayBuffer();
       pipe = await pipeline('automatic-speech-recognition', d.model, { dtype: 'q8', device: 'wasm' }); memo.clear(); id = d.model;
     }
-    if (d.type === 'init') postMessage({ type: 'ready' });
+    if (d.type === 'init') postMessage({ type: 'ready', kept });
     if (d.type === 'run') {
       const r = await pipe(d.audio, { return_timestamps: 'word', task: d.english ? 'translate' : 'transcribe', ...(d.lang ? { language: d.lang } : {}) });
       postMessage({ type: 'words', n: d.n, words: (r.chunks || []).map(c => ({ w: c.text, s: c.timestamp[0], e: c.timestamp[1] })) });

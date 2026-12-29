@@ -2,6 +2,7 @@
 // kv 'p:<id>' es el proyecto, 'm:<id>' su ficha para la lista y 'cur' el último abierto. Los archivos los comparten los proyectos por su id.
 import * as Mo from './model.js';
 import { $, h, icon, toast, dialog, closeDlg, store } from './util.js';
+import { pack, unpack } from './backup.js';
 const { S, M, total, fmt } = Mo;
 let A; export const setProjectActions = a => { A = a; };
 export const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -53,6 +54,16 @@ async function copy(id) {
   const P = JSON.parse(await store.get('kv', 'p:' + id)), m = await store.get('kv', 'm:' + id), n = newId(), names = (await list()).map(p => p.name); let s = P.name + ' (copia)', i = 1; while (names.includes(s)) s = `${P.name} (copia ${++i})`;
   P.name = s; await store.set('kv', 'p:' + n, JSON.stringify(P)); await store.set('kv', 'm:' + n, { ...m, name: s, at: Date.now() });
 }
+async function backup(id) {
+  await A.flush(); await chain.catch(() => {}); const r = await pack(id);
+  if (r.lost) toast(`Al respaldo le faltan ${r.lost} archivos que este navegador ya no tenía.`, 7000); else if (!window.claude) toast(`Respaldo de ${r.blob.size > 1e9 ? (r.blob.size / 1e9).toFixed(1) + ' GB' : Math.max(1, Math.round(r.blob.size / 1e6)) + ' MB'}. Guárdalo en un disco o en la nube.`, 6000);
+  await A.save(r.blob, 'tijera', r.name);
+}
+// Abre un respaldo como proyecto nuevo; nunca pisa los que ya hay.
+export async function restore(f) {
+  toast('Abriendo el respaldo…', 60000); navigator.storage?.persist?.().catch(() => {});
+  try { const id = newId(); await A.flush().catch(() => {}); await unpack(f, id, (await list()).map(p => p.name)); if ($('dlg').open) closeDlg(); await A.open(id); } catch (e) { fail(e); }
+}
 const when = t => { const s = (Date.now() - t) / 1000; if (!t) return ''; if (s < 90) return 'ahora mismo'; if (s < 3600) return `hace ${Math.round(s / 60)} min`; if (s < 86400) return `hace ${Math.round(s / 3600)} h`; return new Date(t).toLocaleDateString('es', { day: 'numeric', month: 'short', year: 'numeric' }); };
 const fail = e => { console.error(e); toast('No se pudo. ' + (e.name === 'QuotaExceededError' ? 'No queda espacio en este navegador.' : e.message), 6000); };
 
@@ -66,11 +77,12 @@ export async function projectsDialog() {
     const acts = () => row.replaceChildren(
       h('button', { title: `Cambiar el nombre de «${p.name}»`, onclick: () => { const i = h('input', { value: p.name, maxLength: 80, 'aria-label': 'Nombre del proyecto' }); let ok = false; const end = () => { if (ok) return; ok = true; const v = i.value.trim(); if (!v || v === p.name) return acts(); again(() => A.rename(p.id, v)); }; i.onkeydown = e => { if (e.key === 'Enter') end(); if (e.key === 'Escape') { e.preventDefault(); ok = true; acts(); } }; i.onblur = end; row.replaceChildren(i); i.focus(); i.select(); } }, 'Nombre'),
       h('button', { title: `Duplicar «${p.name}»`, onclick: () => again(() => copy(p.id)) }, 'Duplicar'),
+      h('button', { title: `Guardar «${p.name}» con sus videos en un archivo aparte`, className: 'pback', onclick: async e => { const b = e.currentTarget; b.disabled = true; try { await backup(p.id); } catch (x) { fail(x); } b.disabled = false; } }, 'Respaldar'),
       h('button', { title: `Borrar «${p.name}»`, className: 'pdel', onclick: () => { row.replaceChildren(h('button', { onclick: acts }, 'Conservar'), h('button', { className: 'go', onclick: () => again(async () => { await A.leaving(p.id); await remove(p.id); if (cur) await A.after(); }) }, 'Borrar')); } }, icon('del')));
     acts();
     return h('div', { className: 'proj' + (cur ? ' cur' : ''), 'data-id': p.id }, h('button', { className: 'popen', title: `Abrir «${p.name}»`, onclick: open }, p.img ? h('img', { src: p.img, alt: '' }) : h('span', { className: 'noimg' }, icon('medios')), h('b', {}, p.name), h('em', {}, [cur ? 'Abierto' : when(p.at), p.dur ? fmt(p.dur) : 'Vacío'].filter(Boolean).join(', '))), row);
   };
-  dialog(h('h2', {}, 'Mis proyectos'), h('p', {}, `Se guardan solos en este navegador.${use} Si borras los datos del navegador, se pierden.`),
-    h('button', { className: 'go wide', id: 'pnew', onclick: () => { closeDlg(); A.create().catch(fail); } }, icon('plus'), ' Proyecto nuevo'), h('div', { id: 'plist' }, L.map(card)), h('button', { className: 'wide', onclick: closeDlg }, 'Cerrar')).classList.add('projs');
+  dialog(h('h2', {}, 'Mis proyectos'), h('p', {}, `Se guardan solos en este navegador.${use} Si borras los datos del navegador, se pierden: usa «Respaldar» para guardar una copia aparte o llevar un proyecto a otro computador.`),
+    h('button', { className: 'go wide', id: 'pnew', onclick: () => { closeDlg(); A.create().catch(fail); } }, icon('plus'), ' Proyecto nuevo'), h('button', { className: 'wide', id: 'pback', onclick: () => $('pickback').click() }, icon('folder'), ' Abrir un respaldo'), h('div', { id: 'plist' }, L.map(card)), h('button', { className: 'wide', onclick: closeDlg }, 'Cerrar')).classList.add('projs');
   $('dlg').onclose = () => { $('dlg').classList.remove('projs'); $('dlg').onclose = null; };
 }

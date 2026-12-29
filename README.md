@@ -48,3 +48,11 @@ Todo funciona en el navegador, sin cuentas ni servicios externos, en las version
 ## Temas
 
 `js/theme.js` cambia los colores de la interfaz y recuerda la elección en este navegador. Cada tema es una línea de variables en `css/app.css`; para añadir otro, copia una y ponle nombre en `THEMES`.
+
+## Respaldos y uso sin internet
+
+`js/backup.js` guarda un proyecto con todos sus archivos en un `.tijera` y lo vuelve a abrir en cualquier computador. `sw.js` conserva una copia de la aplicación para abrirla sin conexión; si añades un archivo a `js/`, ponlo también en su lista `APP`.
+
+## Transcripción
+
+`js/speech.js` parte el audio por las pausas y reparte los trozos entre varios trabajadores según los núcleos y la memoria del equipo. El audio se guarda en trozos de un minuto, así que un video de varias horas no se carga entero en memoria.
