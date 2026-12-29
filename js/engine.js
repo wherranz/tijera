@@ -1,6 +1,7 @@
 // Compositor: dibuja un instante del proyecto. Lo usan igual la vista previa y la exportación.
 import { S, end, srcTime, transWindow, onTrack } from './model.js';
 import { TRANS } from './transitions.js';
+import { panes, cropAt } from './layout.js';
 
 export const FONTS = { 'Montserrat': 900, 'Anton': 400, 'Poppins': 800, 'Bebas Neue': 400, 'Archivo Black': 400, 'Luckiest Guy': 400, 'Bangers': 400, 'Permanent Marker': 400, 'Lora': 700, 'Rubik': 800 };
 export const CAPS = {
@@ -94,7 +95,20 @@ export function envelope(c, t) {
 }
 function rrect(x, X, Y, w, h, r) { x.beginPath(); x.roundRect ? x.roundRect(X, Y, w, h, Math.min(r, w / 2, h / 2)) : x.rect(X, Y, w, h); }
 
-function drawClip(x, W, H, c, t, get) {
+// Un panel del encuadre: el trozo q del original dentro de la caja X,Y,w,h.
+function pane(x, s, X, Y, w, h, q, fx) {
+  x.save(); x.beginPath(); x.rect(X, Y, w, h); x.clip();
+  if (q.w > 1.001 || q.h > 1.001) {
+    const k = Math.max(w / s.w, h / s.h) * 1.1, b = layer('b1', 28, Math.max(2, Math.round(28 * h / w))), g = 28 / w; s.draw(b, (w - s.w * k) / 2 * g, (h - s.h * k) / 2 * g, s.w * k * g, s.h * k * g);
+    x.imageSmoothingQuality = 'high'; x.drawImage(b.canvas, X, Y, w, h); x.fillStyle = 'rgba(0,0,0,.28)'; x.fillRect(X, Y, w, h);
+    const vh = Math.min(h, h / q.h), vw = Math.min(w, w / q.w); X += (w - vw) / 2; Y += (h - vh) / 2; w = vw; h = vh; q = { ...q, w: Math.min(1, q.w), h: Math.min(1, q.h) };
+  }
+  const iw = w / q.w, ih = h / q.h, dx = -(q.x - q.w / 2) * iw, dy = -(q.y - q.h / 2) * ih;
+  if (fx) x.drawImage(graded({ draw: (g, _, __, a, b) => s.draw(g, dx * a / w, dy * b / h, iw * a / w, ih * b / h) }, w, h, fx), X, Y, w, h);
+  else { x.beginPath(); x.rect(X, Y, w, h); x.clip(); s.draw(x, X + dx, Y + dy, iw, ih); }
+  x.restore();
+}
+export function drawClip(x, W, H, c, t, get) {
   const s = get(c); if (!s || !s.w) return;
   const p = clamp((t - c.start) / c.dur, 0, 1), sm = p * p * (3 - 2 * p);
   let k = c.scale, mx = 0, my = 0;
@@ -118,7 +132,8 @@ function drawClip(x, W, H, c, t, get) {
   if (c.rad > 0 || (cover && (c.scale !== 1 || c.x || c.y || c.rot))) { rrect(x, -w / 2 * c.scale, -h / 2 * c.scale, w * c.scale, h * c.scale, c.rad * Math.min(w, h) * c.scale / 2); x.clip(); }
   x.translate(mx, my); x.scale(c.flip ? -k : k, k);
   const fx = c.fx, on = fx.b || fx.c || fx.s || fx.t || fx.v || fx.f;
-  if (on) x.drawImage(graded({ draw: (g, X, Y, a, b) => s.draw(g, X - (iw - w) / 2 * a / w, Y - (ih - h) / 2 * b / h, iw * a / w, ih * b / h) }, w, h, fx), -w / 2, -h / 2, w, h);
+  if (cover && c.lay) panes(c.lay, W, H).forEach(([a, b, pw, ph], i) => { const X = Math.round(a * W), Y = Math.round(b * H), w2 = Math.round((a + pw) * W) - X, h2 = Math.round((b + ph) * H) - Y; pane(x, s, X - W / 2, Y - H / 2, w2, h2, cropAt(c.lay.crops[i], c.type === 'image' ? c.in : srcTime(c, t), s.w / s.h, w2 / h2), on ? fx : null); });
+  else if (on) x.drawImage(graded({ draw: (g, X, Y, a, b) => s.draw(g, X - (iw - w) / 2 * a / w, Y - (ih - h) / 2 * b / h, iw * a / w, ih * b / h) }, w, h, fx), -w / 2, -h / 2, w, h);
   else s.draw(x, -iw / 2, -ih / 2, iw, ih);
   x.restore();
   boxes[c.id] = { cx: .5 + c.x, cy: .5 + c.y, w: w * c.scale / W, h: h * c.scale / H, rot: c.rot };

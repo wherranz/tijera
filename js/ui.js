@@ -6,6 +6,8 @@ import { importFile, attach, analyse, player, sync, liveSource, PPS, audible } f
 import * as Pa from './panels.js';
 import { claude } from './speech.js';
 import { demo } from './demo.js';
+import { newLay, panes, cropAt, setCrop } from './layout.js';
+import { cropDialog, setCropActions, subject, framed } from './crop.js';
 const { S, M, commit, clip, end, total, fmt, RATIOS } = Mo;
 const view = $('view'), vx = view.getContext('2d', { alpha: false }), sc = $('scroll'), lanes = $('lanes');
 let zoom = 60, snap = true, dirty = true, tlDirty = true, tab = 'medios', left = 64, drag = null;
@@ -39,7 +41,8 @@ const A = {
   blank() { dialog(h('h2', {}, '¿Vaciar el proyecto?'), h('p', {}, 'Se quitan los clips y archivos de este proyecto. Tus archivos originales no se tocan.'), h('div', { className: 'row' }, h('button', { onclick: closeDlg }, 'Cancelar'), h('button', { className: 'go', onclick: () => { closeDlg(); fresh(); } }, 'Vaciar'))); },
   fit() { const T = Math.max(4, total()); zoom = Math.max(.5, Math.min(400, (sc.clientWidth - left - 40) / T)); $('zoom').value = Math.log2(zoom); sc.scrollLeft = 0; timeline(); },
 };
-Pa.setActions(A);
+A.crop = c => cropDialog(c?.id ? c : undefined);
+Pa.setActions(A); setCropActions(A);
 function fresh() { player.pause(); player.clear(); S.P = Mo.newProject(); S.sel = S.cut = null; S.t = 0; Mo.resetHistory(); size(); }
 async function addFiles(files, at) {
   files = [...files]; if (!files.length) return;
@@ -105,16 +108,23 @@ $('frame').onpointerdown = e => {
     const hits = Object.keys(boxes).filter(inside).reverse(); c = clip(hits[0]); S.sel = c?.id || null; S.cut = null; ui();
   }
   if (!c) return; const o = pos(c), s = { x: o.x, y: o.y, k: c.type === 'cap' ? o.size : c.scale }, b = boxes[c.id], cx = r.left + b.cx * W, cy = r.top + b.cy * H, d0 = Math.hypot(e.clientX - cx, e.clientY - cy); let moved = false;
+  // Un video que llena la pantalla se desplaza dentro de su recuadro, sin dejar bordes negros.
+  let pan = null;
+  if (!corner && framed(c) && c.scale === 1 && !c.rot && !c.x && !c.y) {
+    const m = Mo.mediaOf(c), lay = c.lay || newLay('fill'), P = panes(lay, W, H), px = (e.clientX - r.left) / W, py = (e.clientY - r.top) / H, i = Math.max(0, P.findIndex(([x, y, w, k]) => px >= x && px < x + w && py >= y && py < y + k)), [, , w, k] = P[i], ts = c.type === 'image' ? c.in : Mo.srcTime(c, S.t), q = cropAt(lay.crops[i], ts, m.w / m.h, w * W / (k * H));
+    if (q.w < .995 || q.h < .995) pan = (dx, dy) => { c.lay = lay; const mv = (v, d, z) => (z >= 1 ? .5 : Math.max(z / 2, Math.min(1 - z / 2, v - d * z))); setCrop(lay.crops[i], ts, { x: mv(q.x, dx / w * (c.flip ? -1 : 1), q.w), y: mv(q.y, dy / k, q.h), z: q.z }); };
+  }
   $('frame').setPointerCapture(e.pointerId);
   $('frame').onpointermove = m => {
     const dx = (m.clientX - e.clientX) / W, dy = (m.clientY - e.clientY) / H; if (!moved && Math.hypot(dx * W, dy * H) < 4) return; moved = true;
     if (corner) { const k = Math.max(.1, Math.min(6, s.k * Math.hypot(m.clientX - cx, m.clientY - cy) / d0)); if (c.type === 'cap') o.size = Math.min(3, k); else c.scale = k; }
+    else if (pan) pan(dx, dy);
     else { const st = v => (Math.abs(v) < .015 ? 0 : v); o.x = st(s.x + dx); o.y = st(s.y + dy); } draw();
   };
   $('frame').onpointerup = $('frame').onpointercancel = () => { $('frame').onpointermove = $('frame').onpointerup = $('frame').onpointercancel = null; if (moved) commit(); };
 };
 
-$('frame').ondblclick = lanes.ondblclick = () => Pa.editCap();
+$('frame').ondblclick = lanes.ondblclick = () => { const c = Mo.selClip(); if (c?.type === 'cap') Pa.editCap(); else if (c?.type === 'video' || c?.type === 'image') A.crop(c); };
 
 // ---- Línea de tiempo ----
 const X = t => left + t * zoom, T = x => (x - left) / zoom;
@@ -215,7 +225,11 @@ async function boot() {
     B('magnet', '', 'Imán: ajustar a los bordes', e => { snap = !snap; e.currentTarget.setAttribute('aria-pressed', snap); }, { 'aria-pressed': true }), B('fit', '', 'Ver todo', A.fit), zi);
   $('undo').append(icon('undo')); $('redo').append(icon('redo')); $('full').append(icon('full'));
   $('undo').onclick = () => Mo.travel(-1); $('redo').onclick = () => Mo.travel(1); $('export').onclick = Pa.exportDialog;
-  $('play').onclick = () => (S.playing ? A.pause() : A.play()); $('ratio').onchange = e => { S.P.ratio = e.target.value; commit(); };
+  $('play').onclick = () => (S.playing ? A.pause() : A.play()); $('ratio').onchange = e => {
+    S.P.ratio = e.target.value; commit(); const c = subject(), m = c && Mo.mediaOf(c), [w, k] = RATIOS[S.P.ratio];
+    if (!S.P.demo && framed(c) && Math.abs(Math.log(m.w / m.h / (w / k))) > .15) A.crop(c);   // no cabe igual: que elija qué se ve
+  };
+  $('crop').append(icon('crop'), 'Recuadro'); $('crop').onclick = () => A.crop();
   $('name').onchange = e => { S.P.name = e.target.value.trim() || 'Mi video'; commit(); };
   $('full').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $('stage').requestFullscreen?.().catch(() => toast('Aquí no se puede usar pantalla completa')));
   $('pick').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
@@ -225,7 +239,7 @@ async function boot() {
   addEventListener('dragover', e => { e.preventDefault(); if (e.dataTransfer?.types.includes('Files')) $('drop').hidden = false; }); addEventListener('dragleave', e => { if (!e.relatedTarget) $('drop').hidden = true; }); addEventListener('drop', e => { e.preventDefault(); $('drop').hidden = true; if (e.dataTransfer?.files.length) addFiles(e.dataTransfer.files); });
   addEventListener('keydown', e => {
     if ($('dlg').open || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) && !/range|checkbox|color/.test(e.target.type)) return; const k = e.key.toLowerCase(), c = e.ctrlKey || e.metaKey;
-    const f = c ? { z: () => Mo.travel(e.shiftKey ? 1 : -1), y: () => Mo.travel(1), d: dup }[k] : { ' ': () => $('play').click(), s: split, q: () => trimTo('l'), w: () => trimTo('r'), a: () => $('detach').click(), delete: () => del(e.shiftKey), backspace: () => del(e.shiftKey), arrowleft: () => { A.pause(); A.seek(S.t - (e.shiftKey ? 1 : 1 / 30)); }, arrowright: () => { A.pause(); A.seek(S.t + (e.shiftKey ? 1 : 1 / 30)); }, home: () => A.seek(0), end: () => A.seek(total()) }[k];
+    const f = c ? { z: () => Mo.travel(e.shiftKey ? 1 : -1), y: () => Mo.travel(1), d: dup }[k] : { ' ': () => $('play').click(), s: split, q: () => trimTo('l'), w: () => trimTo('r'), a: () => $('detach').click(), delete: () => del(e.shiftKey), backspace: () => del(e.shiftKey), arrowleft: () => { A.pause(); A.seek(S.t - (e.shiftKey ? 1 : 1 / 30)); }, arrowright: () => { A.pause(); A.seek(S.t + (e.shiftKey ? 1 : 1 / 30)); }, x: () => A.crop(), home: () => A.seek(0), end: () => A.seek(total()) }[k];
     if (f) { e.preventDefault(); if (e.target.blur && k === ' ') e.target.blur(); f(); }
   });
   let ok = false;

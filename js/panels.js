@@ -6,10 +6,11 @@ import { TRANS } from './transitions.js';
 import { mono16k, audible } from './media.js';
 import { silences, transcribe, stop, claude } from './speech.js';
 import { exportVideo } from './export.js';
+import { autoAll } from './crop.js';
 const { S, M, commit, clip, end, total, fmt } = Mo;
 let A;                                                    // acciones que presta ui.js
 export const setActions = a => { A = a; };
-const st = { model: matchMedia('(pointer:coarse)').matches ? 'base' : 'small', lang: 'es', voice: '', busy: null, min: .5, moments: null, sil: null, view: 'texto', a: -1, b: -1, more: false };
+const st = { model: matchMedia('(pointer:coarse)').matches ? 'base' : 'small', lang: 'es', voice: '', busy: null, min: .5, moments: null, sil: null, view: 'texto', a: -1, b: -1, more: false, rf: null, mul: 'eh, ehh, em, ehm, mmm, mm, um, uh' };
 const fonts = { '': 'La del estilo', ...Object.fromEntries(Object.keys(FONTS).map(k => [k, k])) };
 const live = () => A.draw(), done = () => commit();
 
@@ -94,10 +95,17 @@ const PAN = {
       h('div', { className: 'grid' }, card('', 'Ninguna'), Object.entries(TRANS).map(([k, [n, f]]) => card(k, n, f)))].filter(Boolean);
   },
   magia: () => {
-    const caps = Mo.capClips().length, out = [h('h2', {}, 'Edición automática'), h('h3', {}, 'Quitar silencios'),
+    const caps = Mo.capClips().length, vid = Mo.onTrack(Mo.mainTrack().id).some(c => c.type === 'video'), out = [h('h2', {}, 'Edición automática'),
+      h('h3', {}, 'Reencuadre'), ...(st.rf ? [h('p', { id: 'rft' }, 'Buscando caras…'), h('div', { className: 'bar' }, h('i', { id: 'rfb', style: `width:${st.rf.p * 100}%` })), h('button', { className: 'wide', onclick: () => st.rf.ctl.abort() }, 'Cancelar')]
+        : [h('p', {}, `Busca las caras y coloca el recuadro solo para el formato ${S.P.ratio}. Si hay dos personas separadas, las pone en dos paneles.`), h('button', { className: 'wide', id: 'autorf', disabled: !vid, onclick: reframeAll }, 'Encuadrar todo el video'), h('button', { className: 'wide', style: 'margin-top:8px', disabled: !vid, onclick: () => A.crop() }, 'Elegir el recuadro a mano')]),
+      h('h3', {}, 'Quitar silencios'),
       slider('Pausa mínima', () => st.min, v => { st.min = v; }, { min: .25, max: 2, step: .05, f: v => v.toFixed(2) + ' s', done: () => { st.sil = null; panel('magia'); } })];
     if (st.sil) { const s = st.sil.reduce((a, [x, y]) => a + y - x, 0); out.push(h('p', {}, st.sil.length ? `Encontré ${st.sil.length} pausas. El video quedará ${s.toFixed(1)} segundos más corto.` : 'No hay pausas de esa duración.'), st.sil.length ? h('button', { className: 'go wide', onclick: () => { for (const [a, b] of [...st.sil].reverse()) Mo.cutRange(a, b); toast(`Quité ${st.sil.length} pausas`); st.sil = null; commit(); } }, 'Quitar pausas') : null); }
     else out.push(h('button', { className: 'wide', id: 'findsil', disabled: !S.P.clips.some(audible), onclick: async e => { e.target.disabled = true; e.target.textContent = 'Escuchando…'; try { st.sil = silences(await mono16k(total()), st.min).list; } catch (x) { toast('No pude leer el audio'); console.error(x); } panel('magia'); } }, 'Buscar pausas'));
+    const mu = caps ? fillers() : [];
+    out.push(h('h3', {}, 'Quitar muletillas'), h('p', {}, caps ? 'Corta del video estas palabras. Escríbelas separadas por comas.' : 'Primero genera los subtítulos para encontrar las muletillas.'),
+      ...(caps ? [h('input', { id: 'mul', value: st.mul, 'aria-label': 'Muletillas', style: 'margin-bottom:8px', onchange: e => { st.mul = e.target.value; panel('magia'); } }),
+        h('button', { className: 'wide', id: 'mulgo', disabled: !mu.length, onclick: () => { const l = fillers(); A.pause(); for (const [a, b] of [...l].reverse()) Mo.cutRange(a, b); S.P.clips = S.P.clips.filter(c => c.type !== 'cap' || c.words.length); commit(); toast(`Quité ${l.length} muletillas`); } }, mu.length ? `Cortar ${mu.length} muletillas` : 'No hay ninguna')] : []));
     out.push(h('h3', {}, 'Mejores momentos'), h('p', {}, !A.ai ? 'Claude lee los subtítulos y elige los fragmentos con más gancho. Está disponible al abrir la página en claude.ai.' : caps ? 'Claude lee los subtítulos y propone los fragmentos con más gancho para publicar en vertical.' : 'Primero genera los subtítulos; Claude los lee para elegir los fragmentos.'),
       A.ai ? h('button', { className: 'wide', id: 'best', disabled: !caps, onclick: moments }, 'Buscar momentos') : null);
     for (const m of st.moments || []) out.push(h('div', { className: 'moment', style: 'margin-top:10px' }, h('b', {}, m.titulo), h('p', {}, `${fmt(m.inicio)} a ${fmt(m.fin)}. ${m.motivo}`), h('div', { className: 'row' }, h('button', { onclick: () => { A.seek(m.inicio); A.play(); } }, 'Ver'), h('button', { onclick: () => useMoment(m) }, 'Usar este'))));
@@ -208,7 +216,7 @@ export function props() {
     if (c.type === 'video' && m.hasAudio) k.push(c.silent ? h('button', { className: 'wide', onclick: () => { c.silent = false; commit(); } }, 'Recuperar el audio del video') : h('button', { className: 'wide', onclick: () => A.detach(c) }, icon('audio'), ' Separar el audio'));
   }
   if (c.media) k.push(slider('Entrada suave', () => c.fadeIn, set('fadeIn'), { max: 5, step: .1, f: v => v.toFixed(1) + ' s', ...o }), slider('Salida suave', () => c.fadeOut, set('fadeOut'), { max: 5, step: .1, f: v => v.toFixed(1) + ' s', ...o }));
-  if (c.type === 'video' || c.type === 'image') k.push(h('h3', {}, 'Encuadre'),
+  if (c.type === 'video' || c.type === 'image') k.push(h('h3', {}, 'Encuadre'), h('button', { className: 'wide', id: 'pcrop', style: 'margin-bottom:10px', onclick: () => A.crop(c) }, icon('crop'), ' Elegir el recuadro'),
     select('Ajuste', c.fit, { cover: 'Llenar', contain: 'Completo', blur: 'Fondo borroso' }, v => { c.fit = v; commit(); }), select('Movimiento', c.motion, { none: 'Ninguno', acercar: 'Acercar', alejar: 'Alejar', izquierda: 'A la izquierda', derecha: 'A la derecha', pulso: 'Pulso' }, v => { c.motion = v; commit(); }),
     slider('Tamaño', () => c.scale, set('scale'), { min: .1, max: 4, ...o }), slider('Rotación', () => c.rot, set('rot'), { min: -180, max: 180, step: 1, f: v => v + '°', ...o }), slider('Opacidad', () => c.op, set('op'), o), slider('Esquinas', () => c.rad, set('rad'), o), check('Voltear', c.flip, v => { c.flip = v; commit(); }),
     h('button', { className: 'wide', onclick: () => { Object.assign(c, { scale: 1, x: 0, y: 0, rot: 0 }); commit(); } }, 'Volver al centro'),
@@ -221,6 +229,18 @@ export function props() {
 export function markCap(t) { follow(t); const c = S.P.clips.find(c => c.type === 'cap' && t >= c.start && t < end(c)); document.querySelectorAll('.seg.on').forEach(e => { if (e.dataset.id !== c?.id) e.classList.remove('on'); }); if (c) document.querySelector(`.seg[data-id="${c.id}"]`)?.classList.add('on'); }
 
 // ---- Acciones con espera ----
+async function reframeAll() {
+  const ctl = new AbortController(); st.rf = { ctl, p: 0 }; A.pause(); panel('magia');
+  try { const r = await autoAll(p => { if (!st.rf) return; st.rf.p = p; if ($('rfb')) { $('rfb').style.width = p * 100 + '%'; $('rft').textContent = `Buscando caras… ${Math.floor(p * 100)}%`; } }, ctl.signal); toast(r.n ? 'Encuadre listo. Con «Elegir el recuadro» lo corriges a mano.' : 'No encontré caras claras. Elige el recuadro a mano.', 5000); }
+  catch (e) { if (e.name !== 'AbortError') { console.error(e); toast('No se pudo. ' + e.message, 6000); } }
+  st.rf = null; if ($('panel').dataset.t === 'magia') panel('magia');
+}
+// Tramos de video que ocupan las muletillas elegidas.
+function fillers() {
+  const cl = w => w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ''), want = st.mul.split(',').map(x => x.trim().split(/\s+/).map(cl).filter(Boolean)).filter(x => x.length).sort((a, b) => b.length - a.length), W = Mo.allWords(), out = [];
+  for (let i = 0; i < W.length; i++) { const m = want.find(x => x.every((q, j) => W[i + j] && cl(W[i + j].w) === q)); if (!m) continue; const l = W[i + m.length - 1], nx = W[i + m.length], b = Math.min(nx ? nx.t : total(), l.t + l.d + .05); if (b - W[i].t > .04) out.push([W[i].t, b]); i += m.length - 1; }
+  return out;
+}
 async function generate() {
   const me = st.busy = { label: 'Preparando el audio', p: 0 }; A.pause(); panel('subs');
   const stage = (label, p) => { if (st.busy !== me) return; me.label = label; me.p = p; if ($('stg')) { $('stg').textContent = `${label}… ${Math.floor(p * 100)}%`; $('stp').style.width = p * 100 + '%'; } };

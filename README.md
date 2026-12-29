@@ -26,3 +26,7 @@ Las funciones que usan Claude solo aparecen cuando la página se abre en claude.
 ## Dependencias de `build.sh`
 
 `mediabunny` 1.66.8, `@mediabunny/aac-encoder` 1.66.8, `@huggingface/transformers` 4.3.2 y `esbuild`. Los modelos vienen de `onnx-community/whisper-base_timestamped` y `whisper-small_timestamped`.
+
+## Reencuadre
+
+`js/layout.js` calcula qué parte del original va en cada panel, `js/crop.js` es la ventana para elegirlo y `js/reframe.js` busca caras, cambios de plano y objetos. La detección de caras usa YuNet (`models/caras.bin`, licencia MIT, opencv/opencv_zoo) y corre en el navegador: el video no se sube.

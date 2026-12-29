@@ -12,7 +12,7 @@ async function codecs(w, h, bitrate) {
   throw Error('Este navegador no puede crear video. Ábrelo en Chrome o Edge actualizado');
 }
 // Fuente de fotogramas de un clip: WebCodecs, o el reproductor del navegador si no puede.
-function frames(c, times) {
+export function frames(c, times) {
   const r = M.get(c.media), m = mediaOf(c);
   if (r.v) { const it = new VideoSampleSink(r.v).samplesAtTimestamps(times); let cur = null; return { async next() { const { value } = await it.next(); if (value) { cur?.close(); cur = value; } return cur && { w: cur.displayWidth, h: cur.displayHeight, draw: (x, a, b, w, h) => cur.draw(x, a, b, w, h) }; }, close() { cur?.close(); it.return?.(); } }; }
   const el = document.createElement('video'); el.muted = true; el.playsInline = true; el.src = r.url; let i = 0;
