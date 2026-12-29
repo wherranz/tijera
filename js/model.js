@@ -41,7 +41,7 @@ export function syncMarca() {
   const e = content()[1]; if (lg) { lg.start = want; lg.dur = Math.max(.1, e - want); lg.fadeIn = a ? 0 : .3; } if (z) z.start = Math.max(0, e - LAP);
 }
 export function commit() {
-  syncMarca();
+  syncMarca(); if (S.lock) return;                        // S.lock: se trabaja sobre una copia (clips)
   const j = JSON.stringify(S.P);
   if (S.hist[S.hi] !== j) {
     S.hist.splice(S.hi + 1);

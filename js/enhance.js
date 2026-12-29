@@ -30,7 +30,7 @@ export async function voiceJob(list, on, mode) {
 
 export async function hdDialog(m, c) {
   A.pause(); let be = await backend(); const top = Math.min(m.w, m.h) >= 1080, G = goals(m), o = { kind: be === 'gpu' ? (top ? 'media' : 'maxima') : be === 'gl' && !top ? 'rapida' : 'basica', force: top ? .6 : .8, goal: +Object.keys(G)[0] }, [a, b] = used(m), t = c && c.media === m.id ? Math.max(c.in, Math.min(c.in + c.dur * c.speed, Mo.srcTime(c, S.t))) : (a + b) / 2;
-  let alive = true, run = 0, src = null, up = null, per = 0, cut = .5; const pv = h('canvas', { id: 'hdpv' }), msg = h('p', { id: 'hdmsg' }, 'Preparando la muestra…'), hi = document.createElement('canvas'), go = h('button', { className: 'go', id: 'hdgo', disabled: true, onclick: () => start(m, o, per) }, 'Empezar');
+  let alive = true, run = 0, src = null, up = null, per = 0, cut = .5; const pv = h('canvas', { id: 'hdpv' }), msg = h('p', { id: 'hdmsg' }, 'Preparando la muestra…'), hi = document.createElement('canvas'), go = h('button', { className: 'go', id: 'hdgo', disabled: true, onclick: () => start(m, o, per) }, 'Mejorar el video');
   const paint = () => { const x = pv.getContext('2d'); if (!src || !pv.width) return; x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, pv.width, pv.height); const q = Math.round(pv.width * cut); if (hi.width === pv.width) { x.drawImage(hi, q, 0, pv.width - q, pv.height, q, 0, pv.width - q, pv.height); x.fillStyle = '#ff5a3c'; x.fillRect(q - 2, 0, 4, pv.height); } };
   // Muestra real de un fotograma, y de paso se mide cuánto tarda en este equipo.
   const sample = async fresh => {
@@ -47,17 +47,28 @@ export async function hdDialog(m, c) {
   const pick = () => select('Calidad', o.kind, kinds(m, o.goal), v => { o.kind = v; sample(true); }); let ks = pick(); const swap = () => { const q = pick(); ks.replaceWith(q); ks = q; };
   const d = dialog(h('h2', {}, 'Mejorar la imagen'), pv, h('input', { type: 'range', id: 'hdcut', min: 0, max: 1, step: .005, value: .5, 'aria-label': 'Comparar antes y después', oninput: e => { cut = +e.target.value; paint(); } }), h('div', { className: 'ba' }, h('span', {}, 'Antes'), h('span', {}, 'Después')),
     select('Resultado', o.goal, G, v => { o.goal = +v; const K = kinds(m, o.goal); if (!K[o.kind]) o.kind = K.media ? 'media' : 'basica'; swap(); sample(true); }), ks, slider('Fuerza', () => o.force, v => { o.force = v; }, { min: .2, done: () => sample(false) }), msg, h('p', {}, top ? 'Úsalo si el video tiene bloques, ruido o se ve borroso. Si ya se ve nítido, puede alisar la piel: compara y baja la fuerza. El original se conserva.' : 'Si las caras quedan artificiales, baja la fuerza. El original se conserva.'),
-    h('div', { className: 'row' }, h('button', { onclick: closeDlg }, 'Cancelar'), go));
+    h('p', {}, 'Esto es solo una muestra. Tu video cambia cuando pulses «Mejorar el video».'),
+    h('div', { className: 'row' }, h('button', { onclick: () => { closeDlg(); toast('No cambié nada. Tu video sigue como estaba.', 4000); } }, 'Cancelar'), go));
   d.classList.add('hd'); const end = () => { alive = false; up?.close(); up = null; d.classList.remove('hd'); d.onclose = null; }; d.onclose = end; hdDialog.end = end; sample(true);
 }
 async function start(m, o) {
   hdDialog.end(); const pv = h('canvas', { width: 320, height: Math.round(320 * m.h / m.w) }), j = busy('Mejorando la imagen', [pv, h('p', {}, 'Deja esta pestaña abierta y a la vista hasta que termine.')]), t0 = performance.now(); let lock = null; try { lock = await navigator.wakeLock?.request('screen'); } catch { }
   try {
-    const pid = S.pid, r = await makeHD(m, { ...o, signal: j.signal, onprog: (p, cv, n) => { if (n % 3 === 1) pv.getContext('2d').drawImage(cv, 0, 0, pv.width, pv.height); const s = (performance.now() - t0) / 1000; j.set(p, `${Math.floor(p * 100)}%` + (n > 4 ? `, quedan unos ${span(s / p * (1 - p))}` : '')); } }); if (pid !== S.pid) return;
+    const pid = S.pid, r = await makeHD(m, { ...o, signal: j.signal, onprog: (p, cv, n) => { if (n % 3 === 1) pv.getContext('2d').drawImage(cv, 0, 0, pv.width, pv.height); const s = (performance.now() - t0) / 1000; j.set(p, `${Math.floor(p * 100)}%` + (n > 4 ? `, quedan unos ${span(s / p * (1 - p))}` : '')); } }); if (pid !== S.pid) { closeDlg(); return toast('Cambiaste de proyecto y no pude poner la versión mejorada.', 7000); }
     const nm = await A.adopt(r.file, { hd: { from: m.id, off: r.off } }), v = M.get(m.id).voz;
     if (v) { const q = pack(v.file, v.mode || m.voz, v.segs.map(([a, b, p]) => [a - r.off, Math.min(b, m.dur) - r.off, p])); await attachVoz(nm.id, q); nm.voz = m.voz; A.keep(nm.id + ':voz', q, nm.name); }
-    swapMedia(m.id, nm.id, r.off); closeDlg(); commit(); toast(`Listo: ahora está en ${nm.w} × ${nm.h}`, 5000);
-  } catch (e) { closeDlg(); failed(e); } finally { lock?.release().catch(() => {}); }
+    const n = S.P.clips.filter(c => c.media === m.id && c.type === 'video').length; swapMedia(m.id, nm.id, r.off); commit(); await done(m, nm, r.off, n);
+  } catch (e) { closeDlg(); failed(e); if (e.name === 'AbortError') toast('Cancelado. Tu video sigue como estaba.', 5000); } finally { lock?.release().catch(() => {}); }
+}
+// Al terminar se dice claro que ya está puesta, con el antes y el después para comprobarlo.
+async function done(m, nm, off, n) {
+  const pv = h('canvas', { id: 'hdpv' }); let cut = .5, a = null, b = null; const c = S.P.clips.find(c => c.media === nm.id), t = c.in + Math.min(c.dur * c.speed / 2, 5);
+  const paint = () => { const x = pv.getContext('2d'), q = Math.round(pv.width * cut); x.imageSmoothingQuality = 'high'; x.drawImage(a, 0, 0, pv.width, pv.height); x.drawImage(b, q, 0, pv.width - q, pv.height, q, 0, pv.width - q, pv.height); x.fillStyle = '#ff5a3c'; x.fillRect(q - 2, 0, 4, pv.height); };
+  try { a = await grab(m, t + off); b = await grab(nm, t); pv.width = nm.w; pv.height = nm.h; paint(); } catch (e) { console.warn(e); a = null; }
+  const d = dialog(h('h2', {}, 'Imagen mejorada'), ...(a ? [pv, h('input', { type: 'range', min: 0, max: 1, step: .005, value: .5, 'aria-label': 'Comparar antes y después', oninput: e => { cut = +e.target.value; paint(); } }), h('div', { className: 'ba' }, h('span', {}, 'Antes'), h('span', {}, 'Después'))] : []),
+    h('p', { id: 'hdok' }, `La versión mejorada ya está puesta en tu video${n > 1 ? `, en sus ${n} clips` : ''}. ${nm.w === m.w ? `Mantiene ${nm.w} × ${nm.h}.` : `Pasó de ${m.w} × ${m.h} a ${nm.w} × ${nm.h}.`} En la línea de tiempo dice «Mejorado».`),
+    h('div', { className: 'row' }, h('button', { onclick: () => { closeDlg(); hdBack(nm); } }, 'Volver al original'), h('button', { className: 'go', id: 'hdkeep', onclick: closeDlg }, 'Seguir editando')));
+  d.classList.add('hd'); d.onclose = () => { d.classList.remove('hd'); d.onclose = null; };
 }
 export function hdBack(m) { swapMedia(m.id, m.hd.from, -m.hd.off); commit(); toast('Volviste al video original'); }
 

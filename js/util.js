@@ -18,7 +18,7 @@ const I = {
 export const icon = n => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true'); s.innerHTML = I[n] || ''; return s; };
 let tt, te; // con una ventana abierta, el aviso va dentro de ella para que no quede tapado
 export function toast(m, ms = 3200) { const d = $('dlg'), e = te ||= $('toast'); if (!d.dataset.t) { d.dataset.t = 1; d.addEventListener('close', () => document.body.append(te)); } const to = d.open ? d : document.body; if (e.parentNode !== to) to.append(e); e.textContent = m; e.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => e.classList.remove('on'), ms); }
-export function dialog(...kids) { const d = $('dlg'); if (te && d.contains(te)) document.body.append(te); d.replaceChildren(...kids); d.oncancel = null; if (!d.open) d.showModal(); return d; }
+export function dialog(...kids) { const d = $('dlg'); if (te && d.contains(te)) document.body.append(te); d.replaceChildren(...kids.flat().filter(k => k != null && k !== false)); d.oncancel = null; if (!d.open) d.showModal(); return d; }
 export const closeDlg = () => $('dlg').close();
 export function slider(label, get, set, { min = 0, max = 1, step = .01, f = v => Math.round(v * 100) + '%', live, done }) {
   const o = h('output', {}, f(get())), id = 's-' + label.toLowerCase().normalize('NFD').replace(/[^a-z]+/g, '');

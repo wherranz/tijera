@@ -6,15 +6,15 @@ import { CAPS, TITLES, FILTERS, FONTS, drawCap, drawTitle, capStyle } from './en
 import { TRANS } from './transitions.js';
 import { listen, audible, vozOk } from './media.js';
 import { CARDS } from './cards.js';
-import { churchPanel, cardOptions, apply, strip, hasMarca } from './iglesia.js';
+import { churchPanel, cardOptions } from './iglesia.js';
 import { silences, transcribe, stop } from './speech.js';
-import { best } from './moments.js';
-import { exportVideo } from './export.js';
+import { clipsPanel, forget, outFields } from './clips.js';
+import { exportVideo, startOpts } from './export.js';
 import { autoAll } from './crop.js';
 const { S, M, commit, clip, end, total, fmt } = Mo;
 let A;                                                    // acciones que presta ui.js
 export const setActions = a => { A = a; };
-const st = { model: matchMedia('(pointer:coarse)').matches ? 'base' : 'small', lang: 'es', voice: '', busy: null, min: .5, moments: null, sil: null, view: 'texto', a: -1, b: -1, more: false, rf: null, mul: 'eh, ehh, em, ehm, mmm, mm, um, uh' };
+const st = { model: matchMedia('(pointer:coarse)').matches ? 'base' : 'small', lang: 'es', voice: '', busy: null, min: .5, sil: null, view: 'texto', a: -1, b: -1, more: false, rf: null, mul: 'eh, ehh, em, ehm, mmm, mm, um, uh' };
 const fonts = { '': 'La del estilo', ...Object.fromEntries(Object.keys(FONTS).map(k => [k, k])) };
 const live = () => A.draw(), done = () => commit();
 
@@ -99,7 +99,7 @@ const PAN = {
       h('div', { className: 'grid' }, card('', 'Ninguna'), Object.entries(TRANS).map(([k, [n, f]]) => card(k, n, f)))].filter(Boolean);
   },
   magia: () => {
-    const caps = Mo.capClips().length, vid = Mo.onTrack(Mo.mainTrack().id).some(c => c.type === 'video'), out = [h('h2', {}, 'Edición automática'),
+    const caps = Mo.capClips().length, vid = Mo.onTrack(Mo.mainTrack().id).some(c => c.type === 'video'), out = [h('h2', {}, 'Edición automática'), ...clipsPanel(),
       h('h3', {}, 'Reencuadre'), ...(st.rf ? [h('p', { id: 'rft' }, 'Buscando caras…'), h('div', { className: 'bar' }, h('i', { id: 'rfb', style: `width:${st.rf.p * 100}%` })), h('button', { className: 'wide', onclick: () => st.rf.ctl.abort() }, 'Cancelar')]
         : [h('p', {}, `Busca las caras y coloca el recuadro solo para el formato ${S.P.ratio}. Si hay dos personas separadas, las pone en dos paneles.`), h('button', { className: 'wide', id: 'autorf', disabled: !vid, onclick: reframeAll }, 'Encuadrar todo el video'), h('button', { className: 'wide', style: 'margin-top:8px', disabled: !vid, onclick: () => A.crop() }, 'Elegir el recuadro a mano')]),
       ...better(),
@@ -111,9 +111,6 @@ const PAN = {
     out.push(h('h3', {}, 'Quitar muletillas'), h('p', {}, caps ? 'Corta del video estas palabras. Escríbelas separadas por comas.' : 'Primero genera los subtítulos para encontrar las muletillas.'),
       ...(caps ? [h('input', { id: 'mul', value: st.mul, 'aria-label': 'Muletillas', style: 'margin-bottom:8px', onchange: e => { st.mul = e.target.value; panel('magia'); } }),
         h('button', { className: 'wide', id: 'mulgo', disabled: !mu.length, onclick: () => { const l = fillers(); A.pause(); for (const [a, b] of [...l].reverse()) Mo.cutRange(a, b); S.P.clips = S.P.clips.filter(c => c.type !== 'cap' || c.words.length); commit(); toast(`Quité ${l.length} muletillas`); } }, mu.length ? `Cortar ${mu.length} muletillas` : 'No hay ninguna')] : []));
-    out.push(h('h3', {}, 'Mejores momentos'), h('p', {}, caps ? 'Busca los fragmentos con más gancho que se entienden solos, para publicar en vertical.' : 'Primero genera los subtítulos para encontrar los fragmentos con más gancho.'),
-      h('button', { className: 'wide', id: 'best', disabled: !caps, onclick: () => { st.moments = best(Mo.allWords(), total()); if (!st.moments.length) toast('No encontré fragmentos que se entiendan solos'); panel('magia'); } }, 'Buscar momentos'));
-    for (const m of st.moments || []) out.push(h('div', { className: 'moment', style: 'margin-top:10px' }, h('b', {}, m.titulo), h('p', {}, `${fmt(m.inicio)} a ${fmt(m.fin)}. ${m.motivo}`), h('div', { className: 'row' }, h('button', { onclick: () => { A.seek(m.inicio); A.play(); } }, 'Ver'), h('button', { onclick: () => useMoment(m) }, 'Usar este'))));
     return out.filter(Boolean);
   },
   iglesia: churchPanel,
@@ -228,7 +225,7 @@ export function props() {
     if (c.type === 'video' && m.hasAudio) k.push(c.silent ? h('button', { className: 'wide', onclick: () => { c.silent = false; commit(); } }, 'Recuperar el audio del video') : h('button', { className: 'wide', onclick: () => A.detach(c) }, icon('audio'), ' Separar el audio'));
   }
   if (c.media) k.push(slider('Entrada suave', () => c.fadeIn, set('fadeIn'), { max: 5, step: .1, f: v => v.toFixed(1) + ' s', ...o }), slider('Salida suave', () => c.fadeOut, set('fadeOut'), { max: 5, step: .1, f: v => v.toFixed(1) + ' s', ...o }));
-  if (c.type === 'video') k.push(h('h3', {}, 'Calidad de imagen'), h('p', {}, `${m.w} × ${m.h}. ${Math.min(m.w, m.h) >= 1080 ? 'Si se ve borroso, con bloques o ruido, se puede limpiar.' : 'Por debajo de Full HD.'}`),
+  if (c.type === 'video') k.push(h('h3', {}, 'Calidad de imagen'), h('p', {}, m.hd ? `Versión mejorada, ${m.w} × ${m.h}. Es la que se ve y se exporta.` : `${m.w} × ${m.h}. ${Math.min(m.w, m.h) >= 1080 ? 'Si se ve borroso, con bloques o ruido, se puede limpiar.' : 'Por debajo de Full HD.'}`),
     m.hd && S.P.media.some(q => q.id === m.hd.from) ? h('button', { className: 'wide', id: 'hdback', style: 'margin-bottom:10px', onclick: () => A.hdBack(m) }, 'Volver al video original') : h('button', { className: 'wide', id: 'hd', style: 'margin-bottom:10px', onclick: () => A.hdDialog(m, c) }, Math.min(m.w, m.h) < 1080 ? 'Mejorar a Full HD o 4K' : 'Limpiar o subir a 4K'));
   if (c.type === 'video' || c.type === 'image') k.push(h('button', { className: 'wide', id: 'autolight', style: 'margin-bottom:10px', onclick: () => A.autoLight(c) }, 'Luz y color automáticos'), slider('Nitidez', () => c.nit || 0, set('nit'), o));
   if (c.type === 'video' || c.type === 'image') k.push(h('h3', {}, 'Encuadre'), h('button', { className: 'wide', id: 'pcrop', style: 'margin-bottom:10px', onclick: () => A.crop(c) }, icon('crop'), ' Elegir el recuadro'),
@@ -283,20 +280,20 @@ function script() {
     Mo.setCaptions(Mo.spread(list, 0, sum).map(w => { const a = warp(w.t + 1e-4), b = warp(w.t + w.d - 1e-4); return { ...w, t: a, d: Math.min(w.d, Math.max(.05, b - a)) }; })); closeDlg(); commit();
   } }, 'Crear subtítulos')));
 }
-function useMoment(m) {
-  A.pause(); const mk = hasMarca(); if (mk) { const d = S.P.mshift || 0; strip(); m = { ...m, inicio: Math.max(0, m.inicio - d), fin: m.fin - d }; } const T = total(); if (m.fin < T) Mo.cutRange(m.fin, T + 1); Mo.cutRange(0, m.inicio); S.P.ratio = '9:16'; st.moments = null; st.sil = null; S.sel = S.cut = null; A.seek(0); if (mk) apply(true).catch(console.error); commit(); A.fit(); toast('Fragmento listo. Con Deshacer vuelves al video completo.', 5000);
-}
 // Al cambiar de proyecto: se para lo que esté en marcha y se olvida lo del anterior.
-export function leave() { if (st.busy) { st.busy = null; stop(); } st.rf?.ctl.abort(); st.rf = null; Object.assign(st, { voice: '', moments: null, sil: null, view: 'texto', a: -1, b: -1, more: false }); }
+export function leave() { if (st.busy) { st.busy = null; stop(); } st.rf?.ctl.abort(); st.rf = null; Object.assign(st, { voice: '', sil: null, view: 'texto', a: -1, b: -1, more: false }); forget(); }
 export function reset() { st.sil = null; }
 
-export async function exportDialog() {
+export async function voiceReady() {
   // Si algún clip con voz mejorada se alargó, se completa antes de exportar.
   const vz = S.P.media.filter(m => S.P.clips.some(c => c.media === m.id && c.voz && audible(c) && !vozOk(c))); for (const m of vz) await A.voiceJob([m], true, m.voz || 'natural');
+}
+export async function exportDialog() {
+  await voiceReady();
   if (!S.P.clips.length) return toast('Añade algo a la línea de tiempo primero');
-  A.pause(); const o = { res: 1080, fps: 30, quality: 1 };
+  A.pause(); const o = await startOpts();
   dialog(h('h2', {}, 'Exportar video'), h('p', {}, `Formato ${S.P.ratio}, ${fmt(total(), 1)} de duración.`),
-    select('Resolución', 1080, { 720: '720p', 1080: '1080p', 2160: '4K' }, v => { o.res = +v; }), select('Fotogramas', 30, { 24: '24 por segundo', 30: '30 por segundo', 60: '60 por segundo' }, v => { o.fps = +v; }), select('Calidad', 1, { 0: 'Ligera', 1: 'Buena', 2: 'Máxima' }, v => { o.quality = +v; }),
+    ...outFields(o),
     h('div', { className: 'row', style: 'margin-top:16px' }, h('button', { onclick: closeDlg }, 'Cancelar'), h('button', { className: 'go', id: 'doexport', onclick: () => go(o) }, 'Crear video')));
 }
 async function go(o) {

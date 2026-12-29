@@ -15,7 +15,7 @@ function shot() {
 }
 let chain = Promise.resolve();                             // las escrituras van en orden
 export function save() {
-  if (S.P.demo) return Promise.resolve();
+  if (S.P.demo || S.lock) return Promise.resolve();
   const id = S.pid, j = JSON.stringify(S.P), meta = { name: S.P.name, at: Date.now(), dur: total(), ratio: S.P.ratio, img: shot() };
   return (chain = chain.catch(() => {}).then(async () => { await store.set('kv', 'p:' + id, j); await store.set('kv', 'm:' + id, meta); await store.set('kv', 'cur', id); }));
 }

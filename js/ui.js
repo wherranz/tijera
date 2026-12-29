@@ -10,6 +10,7 @@ import { demo } from './demo.js';
 import * as Pr from './projects.js';
 import { isBackup } from './backup.js';
 import { voiceJob, hdDialog, hdBack, autoLight, setEnhanceActions } from './enhance.js';
+import { setClips } from './clips.js';
 import { setChurch, loadMarca, auto, reratio } from './iglesia.js';
 import { newLay, panes, cropAt, setCrop } from './layout.js';
 import { cropDialog, setCropActions, subject, framed } from './crop.js';
@@ -47,7 +48,7 @@ const A = {
   fit() { const T = Math.max(4, total()); zoom = Math.max(.5, Math.min(400, (sc.clientWidth - left - 40) / T)); $('zoom').value = Math.log2(zoom); sc.scrollLeft = 0; timeline(); },
 };
 A.crop = c => cropDialog(c?.id ? c : undefined);
-setChurch(A, () => { if (tab === 'iglesia') Pa.panel('iglesia'); }); Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A); setEnhanceActions(A); Object.assign(A, { tidy, voiceJob, hdDialog, hdBack, autoLight });
+setClips(A, () => { if (tab === 'magia') Pa.panel('magia'); }); setChurch(A, () => { if (tab === 'iglesia') Pa.panel('iglesia'); }); Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A); setEnhanceActions(A); Object.assign(A, { voiceReady: Pa.voiceReady, tidy, voiceJob, hdDialog, hdBack, autoLight });
 // Cambia el proyecto abierto. Lo que estuviera a medias en el anterior se detiene.
 function swap(P, id, files) {
   if (sv) Pr.save().catch(() => {});                      // el último cambio del anterior, aunque llegue justo ahora
@@ -176,7 +177,7 @@ function drawTimeline() {
     if (!e) { e = h('div', { 'data-id': c.id }, h('canvas'), h('span'), h('u', { 'data-s': 'l' }), h('u', { 'data-s': 'r' })); els.set(c.id, e); }
     if (e.parentElement !== lane) lane.append(e);
     e.className = 'k ' + c.type + (S.sel === c.id ? ' sel' : '') + (drag?.c === c && drag.on ? ' move' : ''); e.style.left = x0 + 'px'; e.style.width = cw + 'px';
-    const m = c.media && Mo.mediaOf(c), lab = c.type === 'cap' ? c.words.map(q => q.w).join(' ') : c.type === 'text' ? c.text : (c.speed !== 1 ? c.speed + '× ' : '') + (m?.name || '');
+    const m = c.media && Mo.mediaOf(c), lab = c.type === 'cap' ? c.words.map(q => q.w).join(' ') : c.type === 'text' ? c.text : (c.speed !== 1 ? c.speed + '× ' : '') + (m?.hd ? 'Mejorado: ' : '') + (m?.name || '');
     const sp = e.children[1]; if (sp.textContent !== lab) sp.textContent = lab; sp.style.left = Math.max(8, sl + left - x0 + 8) + 'px'; sp.hidden = cw < 26;
     if (m) paint(e.firstChild, c, m, x0, cw, lane.clientHeight, sl, vw); else e.firstChild.width = 0;
   }

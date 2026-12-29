@@ -58,7 +58,7 @@ export async function apply(quiet) {
   if (b.on.logo && logo) S.P.clips.push(Object.assign(Mo.makeClip('image', { media: logo.id, marca: 'logo', fit: 'contain', ...corner(logo) }), { track: Mo.addTrack('video') }));
   Mo.syncMarca();
   if (b.on.nombre && b.predicador) { const [a, z] = Mo.content(), c = Mo.makeClip('text', { preset: 'nombre', marca: 'nombre', text: b.predicador, sub: b.cargo || b.iglesia, color: b.color, y: .2, anim: 'ninguna', dur: Math.min(5, Math.max(1, z - a - .6)) }); Mo.place(c, null, a + Math.min(1, (z - a) / 4)); S.P.clips.push(c); }
-  commit(); A.fit(); if (!quiet) toast('Listo. Si cambias el video, el logo y el cierre se ajustan solos.', 4500); return true;
+  commit(); if (!S.lock) A.fit(); if (!quiet) toast('Listo. Si cambias el video, el logo y el cierre se ajustan solos.', 4500); return true;
 }
 // Tamaño y esquina del logo según el formato: ocupa como mucho un 16 % del lado corto.
 function corner(m) {

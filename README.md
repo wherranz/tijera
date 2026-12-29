@@ -63,3 +63,8 @@ Todo funciona en el navegador, sin cuentas ni servicios externos, en las version
 - `models/biblia/rv1909.bin`: Reina-Valera 1909, dominio público. Se quitaron los títulos de los salmos del primer versículo y se actualizaron las tildes («fué» → «fue», «á» → «a»).
 - `models/biblia/vbl.bin`: Versión Biblia Libre, © Jonathan Gallagher 2022, licencia [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). El texto no se cambió, solo el formato del archivo; ese archivo conserva la misma licencia.
 - Los dos textos vienen de [open-bibles](https://github.com/seven1m/open-bibles) (eBible.org) y se preparan con `pack-biblia.py`.
+
+## Clips y exportación
+
+- `js/clips.js` busca fragmentos con `js/moments.js`, deja editar su título y sus límites, y los exporta en serie o los guarda como proyectos. Trabaja sobre una copia del proyecto (`S.lock` evita que se guarde a medias). `js/zip.js` los junta en un ZIP.
+- `startOpts()` y `outInfo()` en `js/export.js` eligen resolución, fotogramas y bitrate según el video de origen, para no exportar por debajo de su calidad.

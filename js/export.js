@@ -19,10 +19,31 @@ export function frames(c, times) {
   const seek = t => new Promise(ok => { const d = () => { clearTimeout(z); el.onseeked = null; ok(); }, z = setTimeout(d, 3000); el.onseeked = d; el.currentTime = t; });
   return { async next() { if (el.readyState < 1) await new Promise((ok, no) => { el.onloadeddata = ok; el.onerror = () => no(Error(`No pude leer «${m.name}»`)); el.load(); }); const t = times[i++]; if (Math.abs(el.currentTime - t) > .004 || i === 1) await seek(t); return { w: el.videoWidth, h: el.videoHeight, draw: (x, a, b, w, h) => x.drawImage(el, a, b, w, h) }; }, close() { el.removeAttribute('src'); el.load(); } };
 }
+// Qué calidad trae cada video, para no exportar por debajo del original.
+const facts = new WeakMap();
+async function fact(m) {
+  const r = M.get(m.id); if (!r) return null; if (facts.has(r)) return facts.get(r);
+  const s = await r.v?.computePacketStats?.(300).catch(() => null), all = r.file?.size * 8 / Math.max(.1, m.dur);
+  const f = { fps: s?.averagePacketRate || 30, br: s?.averageBitrate || all || 0, all: all || 0, px: m.w * m.h, side: Math.min(m.w, m.h), k: /hevc|av1|vp9/.test(r.v?.codec || '') ? 1.5 : 1 }; facts.set(r, f); return f;
+}
+const known = c => { const m = mediaOf(c), o = m?.hd && S.P.media.find(q => q.id === m.hd.from), f = q => q && facts.get(M.get(q.id)); return { now: f(m), old: f(o) || f(m) }; };
+// Opciones de salida según los videos usados: su resolución y sus fotogramas.
+export async function startOpts() {
+  const l = S.P.clips.filter(c => c.type === 'video'); for (const c of l) { const m = mediaOf(c); await fact(m); const o = m.hd && S.P.media.find(q => q.id === m.hd.from); if (o) await fact(o); }
+  const F = l.map(c => known(c).now).filter(Boolean), side = Math.max(0, ...F.map(f => f.side)), r = Math.max(24, ...F.map(f => f.fps)), fps = !F.length ? 30 : [24, 25, 30, 50, 60].reduce((a, b) => (Math.abs(b - r) < Math.abs(a - r) ? b : a));
+  return { res: side >= 2000 ? 2160 : 1080, fps, quality: 1 };
+}
+const MAXB = 1.7e9;                                       // el archivo se arma en memoria
+export function outInfo({ res, fps, quality }, dur = total(), ratio = S.P.ratio) {
+  const [W, H] = RATIOS[ratio].map(v => Math.round(v * res / 1080 / 2) * 2), px = W * H; let b = px * fps * [.07, .15, .26][quality], same = 0, side = 0, len = 0;
+  for (const c of S.P.clips) if (c.type === 'video') { const { now, old } = known(c); if (!now) continue; side = Math.max(side, now.side); len += c.dur; same += old.all * c.dur * c.speed / 8; if (quality) b = Math.max(b, ...[now, old].map(f => Math.min(f.br * f.k * Math.min(1, px / f.px), px * fps * .5) * (quality === 2 ? 1.3 : 1))); }
+  const top = MAXB * 8 / Math.max(1, dur) - 192e3, tight = b > top; b = Math.round(tight ? Math.max(3e5, top) : b);
+  return { W, H, bitrate: b, size: (b + 192e3) * dur / 8, same: len ? same * dur / Math.max(len, dur) : 0, tight, less: side >= 1080 && res < side * .9 };
+}
 export async function exportVideo({ res, fps, quality, onprog, signal }) {
   await settled();
-  const k = res / 1080, [W, H] = RATIOS[S.P.ratio].map(v => Math.round(v * k / 2) * 2), dur = total(), N = Math.max(1, Math.ceil(dur * fps - 1e-6));
-  const bitrate = Math.round(W * H * fps * [.07, .11, .18][quality]), cd = await codecs(W, H, bitrate);
+  await startOpts(); const dur = total(), { W, H, bitrate } = outInfo({ res, fps, quality }, dur), N = Math.max(1, Math.ceil(dur * fps - 1e-6));
+  const cd = await codecs(W, H, bitrate);
   const need = new Map();
   for (let i = 0; i < N; i++) { const t = i / fps; for (const c of visuals(plan(t))) if (c.type === 'video') { if (!need.has(c)) need.set(c, []); need.get(c).push(Math.max(0, Math.min(mediaOf(c).dur - .01, srcTime(c, t)))); } }
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d', { alpha: false });
@@ -47,7 +68,7 @@ export async function exportVideo({ res, fps, quality, onprog, signal }) {
       if (i % 5 === 0) { onprog((i + 1) / N, cv); await new Promise(r => setTimeout(r)); }
     }
     await out.finalize(); onprog(1, cv);
-    return { blob: new Blob([out.target.buffer], { type: 'video/' + cd.ext }), ext: cd.ext, W, H };
+    return { blob: new Blob([out.target.buffer], { type: 'video/' + cd.ext }), ext: cd.ext, W, H, dur };
   } catch (e) { await out.cancel().catch(() => {}); throw e; }
   finally { for (const f of src.values()) f.close(); }
 }
