@@ -38,6 +38,6 @@ Las funciones que usan Claude solo aparecen cuando la página se abre en claude.
 ## Mejora de voz e imagen
 
 - **Voz** (`js/voice.js`, `js/voice-worker.src.js`): RNNoise quita el ruido y después se ecualiza, comprime e iguala el volumen a unos −16 LUFS. Crea una pista aparte y no toca el original.
-- **Imagen** (`js/hd.js`, `js/enhance.js`): sube los videos a 1080p en la tarjeta gráfica con WebGPU. «Rápida» usa `websr/cnn-l` y «Máxima» usa `realesr-general-x4v3` de Real-ESRGAN. Solo procesa el trozo usado y permite volver al original. La IA reconstruye detalle probable; no recupera lo que la cámara no grabó.
+- **Imagen** (`js/hd.js`, `js/enhance.js`): sube los videos a 1080p o 4K, o limpia los que ya son HD, en la tarjeta gráfica con WebGPU. «Rápida» usa `websr/cnn-l`, «Equilibrada» usa `websr/gan-s` (derivada de Real-ESRGAN) y «Máxima» usa `realesr-general-x4v3` de Real-ESRGAN. Solo procesa el trozo usado y permite volver al original. La IA reconstruye detalle probable; no recupera lo que la cámara no grabó.
 
 Licencias: WebSR (MIT), Real-ESRGAN (BSD-3-Clause), rnnoise-wasm (Apache-2.0) y RNNoise (BSD-3-Clause). Los textos están en `vendor/licencias/`.

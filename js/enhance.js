@@ -2,7 +2,7 @@
 import * as Mo from './model.js';
 import { $, h, toast, dialog, closeDlg, select, slider } from './util.js';
 import { enhanceVoice, wav } from './voice.js';
-import { NETS, upscaler, makeHD, swapMedia, used, grab, rate } from './hd.js';
+import { goals, kinds, upscaler, makeHD, swapMedia, used, grab, rate } from './hd.js';
 import { attachVoz } from './media.js';
 const { S, M, commit, clip } = Mo;
 let A; export const setEnhanceActions = a => { A = a; };
@@ -28,23 +28,24 @@ export async function voiceJob(list, on, mode) {
 }
 
 export async function hdDialog(m, c) {
-  A.pause(); const o = { kind: 'maxima', force: .8 }, [a, b] = used(m), t = c && c.media === m.id ? Math.max(c.in, Math.min(c.in + c.dur * c.speed, Mo.srcTime(c, S.t))) : (a + b) / 2;
+  A.pause(); const top = Math.min(m.w, m.h) >= 1080, G = goals(m), o = { kind: top ? 'media' : 'maxima', force: top ? .6 : .8, goal: +Object.keys(G)[0] }, [a, b] = used(m), t = c && c.media === m.id ? Math.max(c.in, Math.min(c.in + c.dur * c.speed, Mo.srcTime(c, S.t))) : (a + b) / 2;
   let alive = true, run = 0, src = null, up = null, per = 0, cut = .5; const pv = h('canvas', { id: 'hdpv' }), msg = h('p', { id: 'hdmsg' }, 'Preparando la muestra…'), hi = document.createElement('canvas'), go = h('button', { className: 'go', id: 'hdgo', disabled: true, onclick: () => start(m, o, per) }, 'Empezar');
   const paint = () => { const x = pv.getContext('2d'); if (!src || !pv.width) return; x.imageSmoothingQuality = 'high'; x.drawImage(src, 0, 0, pv.width, pv.height); const q = Math.round(pv.width * cut); if (hi.width === pv.width) { x.drawImage(hi, q, 0, pv.width - q, pv.height, q, 0, pv.width - q, pv.height); x.fillStyle = '#ff5a3c'; x.fillRect(q - 2, 0, 4, pv.height); } };
   // Muestra real de un fotograma, y de paso se mide cuánto tarda en este equipo.
   const sample = async fresh => {
     const me = ++run; go.disabled = true; msg.textContent = 'Preparando la muestra…';
     try {
-      src ||= await grab(m, t); if (!alive || me !== run) return; if (fresh || !up) { const q = await upscaler(o.kind, m.w, m.h); if (!alive || me !== run) return q.close(); up?.close(); up = q; }
+      src ||= await grab(m, t); if (!alive || me !== run) return; if (fresh || !up) { const q = await upscaler(o.kind, m.w, m.h, o.goal); if (!alive || me !== run) return q.close(); up?.close(); up = q; }
       const { W, H } = up, tmp = document.createElement('canvas'); tmp.width = W; tmp.height = H; const x = tmp.getContext('2d'), draw = (g, X, Y, w, k) => g.drawImage(src, X, Y, w, k), u = up;
       if (pv.width !== W) { pv.width = W; pv.height = H; paint(); } await u.run(draw, x, o.force); if (!alive || me !== run) return;
       if (fresh) { const s = performance.now(); await u.run(draw, x, o.force); per = (performance.now() - s) / 1000 + .012; if (!alive || me !== run) return; }
       hi.width = W; hi.height = H; hi.getContext('2d').drawImage(tmp, 0, 0); paint(); const fps = await rate(m); if (!alive || me !== run) return;
-      msg.textContent = `De ${m.w} × ${m.h} a ${W} × ${H}. En este equipo tardará unos ${span(per * fps * (b - a))} para ${span(b - a)} de video.`; go.disabled = false;
+      msg.textContent = `${W === m.w ? `${W} × ${H}, mismo tamaño.` : `De ${m.w} × ${m.h} a ${W} × ${H}.`} En este equipo tardará unos ${span(per * fps * (b - a))} para ${span(b - a)} de video.`; go.disabled = false;
     } catch (e) { if (alive && me === run) { console.error(e); msg.textContent = e.message; } }
   };
-  const d = dialog(h('h2', {}, 'Mejorar a Full HD'), pv, h('input', { type: 'range', id: 'hdcut', min: 0, max: 1, step: .005, value: .5, 'aria-label': 'Comparar antes y después', oninput: e => { cut = +e.target.value; paint(); } }), h('div', { className: 'ba' }, h('span', {}, 'Antes'), h('span', {}, 'Después')),
-    select('Calidad', o.kind, Object.fromEntries(Object.entries(NETS).map(([k, v]) => [k, v.n])), v => { o.kind = v; sample(true); }), slider('Fuerza', () => o.force, v => { o.force = v; }, { min: .2, done: () => sample(false) }), msg, h('p', {}, 'Si las caras quedan artificiales, baja la fuerza. El original se conserva.'),
+  const pick = () => select('Calidad', o.kind, kinds(m, o.goal), v => { o.kind = v; sample(true); }); let ks = pick();
+  const d = dialog(h('h2', {}, 'Mejorar la imagen'), pv, h('input', { type: 'range', id: 'hdcut', min: 0, max: 1, step: .005, value: .5, 'aria-label': 'Comparar antes y después', oninput: e => { cut = +e.target.value; paint(); } }), h('div', { className: 'ba' }, h('span', {}, 'Antes'), h('span', {}, 'Después')),
+    select('Resultado', o.goal, G, v => { o.goal = +v; const K = kinds(m, o.goal); if (!K[o.kind]) o.kind = 'media'; const q = pick(); ks.replaceWith(q); ks = q; sample(true); }), ks, slider('Fuerza', () => o.force, v => { o.force = v; }, { min: .2, done: () => sample(false) }), msg, h('p', {}, top ? 'Úsalo si el video tiene bloques, ruido o se ve borroso. Si ya se ve nítido, puede alisar la piel: compara y baja la fuerza. El original se conserva.' : 'Si las caras quedan artificiales, baja la fuerza. El original se conserva.'),
     h('div', { className: 'row' }, h('button', { onclick: closeDlg }, 'Cancelar'), go));
   d.classList.add('hd'); const end = () => { alive = false; up?.close(); up = null; d.classList.remove('hd'); d.onclose = null; }; d.onclose = end; hdDialog.end = end; sample(true);
 }
@@ -58,3 +59,18 @@ async function start(m, o) {
   } catch (e) { closeDlg(); failed(e); } finally { lock?.release().catch(() => {}); }
 }
 export function hdBack(m) { swapMedia(m.id, m.hd.from, -m.hd.off); commit(); toast('Volviste al video original'); }
+
+// Luz y color automáticos: mira varios momentos del clip y ajusta sombras, contraste y tono sin quemar las luces.
+export async function autoLight(c) {
+  const m = Mo.mediaOf(c), g = new OffscreenCanvas(96, 96).getContext('2d', { willReadFrequently: true }), Y = [], X = [], sum = [0, 0, 0]; let sat = 0;
+  try {
+    for (const p of c.type === 'image' ? [0] : [.1, .35, .6, .85]) {
+      g.drawImage(c.type === 'image' ? M.get(c.media).bmp : await grab(m, c.in + c.dur * c.speed * p), 0, 0, 96, 96); const d = g.getImageData(0, 0, 96, 96).data;
+      for (let i = 0; i < d.length; i += 4) { const r = d[i] / 255, v = d[i + 1] / 255, b = d[i + 2] / 255, l = r * .299 + v * .587 + b * .114; Y.push(l); X.push(Math.max(r, v, b)); sat += Math.max(r, v, b) - Math.min(r, v, b); if (l > .15 && l < .92) { sum[0] += r; sum[1] += v; sum[2] += b; } }
+    }
+  } catch (e) { return failed(e); }
+  const cl = (v, a, b) => +Math.max(a, Math.min(b, v)).toFixed(3), avg = l => l.reduce((a, b) => a + b, 0) / l.length; let mean = avg(Y); sat /= Y.length;
+  const sh = mean < .4 ? cl((Math.log(Math.max(.03, mean)) / Math.log(.42) - 1) * .65, 0, .8) : 0, up = v => v ** (1 / (1 + sh)), L = Y.map(up).sort((a, b) => a - b), lo = L[Math.floor(L.length * .01)], hi = X.map(up).sort((a, b) => a - b)[Math.floor(L.length * .98)]; mean = avg(L);
+  const con = cl(.94 / Math.max(.2, hi - lo) - 1, 0, .18), k = 1 + con, bMax = .48 / k + .5 - hi, bMin = -.48 / k + .5 - lo, b = cl(Math.min(bMax, Math.max(bMin, mean > .56 ? (.56 - mean) * .6 : 0)), -.15, .06), [r, , z] = sum;
+  c.fx = { ...c.fx, b, c: con, s: cl((.3 - sat) * .5, 0, .12), t: r + z ? cl((z - r) / (z + r) * .8, -.18, .18) : 0, g: sh }; c.nit = Math.max(c.nit || 0, .2); commit(); toast('Luz y color ajustados');
+}

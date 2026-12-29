@@ -7,7 +7,7 @@ import * as Pa from './panels.js';
 import { claude } from './speech.js';
 import { demo } from './demo.js';
 import * as Pr from './projects.js';
-import { voiceJob, hdDialog, hdBack, setEnhanceActions } from './enhance.js';
+import { voiceJob, hdDialog, hdBack, autoLight, setEnhanceActions } from './enhance.js';
 import { newLay, panes, cropAt, setCrop } from './layout.js';
 import { cropDialog, setCropActions, subject, framed } from './crop.js';
 const { S, M, commit, clip, end, total, fmt, RATIOS } = Mo;
@@ -44,7 +44,7 @@ const A = {
   fit() { const T = Math.max(4, total()); zoom = Math.max(.5, Math.min(400, (sc.clientWidth - left - 40) / T)); $('zoom').value = Math.log2(zoom); sc.scrollLeft = 0; timeline(); },
 };
 A.crop = c => cropDialog(c?.id ? c : undefined);
-Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A); setEnhanceActions(A); Object.assign(A, { voiceJob, hdDialog, hdBack });
+Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A); setEnhanceActions(A); Object.assign(A, { voiceJob, hdDialog, hdBack, autoLight });
 // Cambia el proyecto abierto. Lo que estuviera a medias en el anterior se detiene.
 function swap(P, id, files) {
   if (sv) Pr.save().catch(() => {});                      // el último cambio del anterior, aunque llegue justo ahora

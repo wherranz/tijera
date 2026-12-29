@@ -4,20 +4,24 @@ import * as Mo from './model.js';
 import { codecs, frames } from './export.js';
 import { Reader } from './media.js';
 const { S, M } = Mo, root = new URL('../', import.meta.url).href;
-export const NETS = { rapida: { n: 'Rápida', net: 'websr/cnn-l' }, maxima: { n: 'Máxima (IA)', net: 'realesrgan/x4v3' } };
+export const NETS = { rapida: { n: 'Rápida', net: 'websr/cnn-l' }, media: { n: 'Equilibrada (IA)', net: 'websr/gan-s' }, maxima: { n: 'Máxima (IA)', net: 'realesrgan/x4v3' } };
 let lib = null; const weights = {};
 async function engine() {
   if (!navigator.gpu) throw Error('Este navegador no puede usar la tarjeta gráfica. Abre Tijera en Chrome o Edge actualizado.');
   lib ||= (await import('../vendor/websr.js')).default;
   const g = await lib.initWebGPU(); if (!g) throw Error('No encontré una tarjeta gráfica compatible en este equipo.'); return g;
 }
-export const outSize = (w, h) => { const k = 1080 / Math.min(w, h), e = v => Math.round(v * k / 2) * 2; return [e(w), e(h)]; };
-// Devuelve una función que mejora un fotograma: dibujo → lienzo a 1080p.
-export async function upscaler(kind, w, h) {
+// Tamaños posibles: lo pequeño sube a 1080p; lo que ya es HD se limpia en su tamaño; todo puede ir a 4K.
+export const goals = m => { const s = Math.min(m.w, m.h); return s < 1080 ? { 1080: 'Full HD (1080p)', 2160: '4K (2160p)' } : s < 2160 ? { [s]: `Mismo tamaño, más limpio (${s}p)`, 2160: '4K (2160p)' } : { 2160: 'Mismo tamaño, más limpio (4K)' }; };
+export const kinds = (m, goal) => Object.fromEntries(Object.entries(NETS).filter(([k]) => k !== 'rapida' || goal > Math.min(m.w, m.h)).map(([k, v]) => [k, v.n]));
+export const outSize = (w, h, goal) => { const k = goal / Math.min(w, h), e = v => Math.round(v * k / 2) * 2; return [e(w), e(h)]; };
+// Devuelve una función que mejora un fotograma: dibujo → lienzo al tamaño elegido.
+// Si el original ya es grande se reduce antes de la red: así la IA quita ruido y bloques en vez de conservarlos.
+export async function upscaler(kind, w, h, goal) {
   // Cada mejora usa su propio dispositivo, así al cerrarla se libera toda su memoria.
-  const g = await engine(), [W, H] = outSize(w, h); let lost = false; g.lost.then(() => { lost = true; });
+  const g = await engine(), [W, H] = outSize(w, h, goal); let lost = false; g.lost.then(() => { lost = true; });
   if (!weights[kind]) { const r = await fetch(root + 'models/hd/' + kind + '.bin'); if (!r.ok) throw Error('Revisa tu conexión a internet'); weights[kind] = await r.arrayBuffer(); }
-  const sr = new lib({ network_name: NETS[kind].net, weights: lib.parseBinaryWeights(weights[kind]), gpu: g, outputFormat: 'rgba8unorm', outputResolution: { width: W, height: H }, tier: { tier: 2, isMobile: matchMedia('(pointer:coarse)').matches } });
+  const sr = new lib({ network_name: NETS[kind].net, weights: lib.parseBinaryWeights(weights[kind]), gpu: g, outputFormat: 'rgba8unorm', outputResolution: { width: W, height: H }, ...(w * 2 / W > 1.05 ? { inputScale: w * 2 / W } : {}), tier: { tier: 2, isMobile: matchMedia('(pointer:coarse)').matches } });
   const tex = g.createTexture({ size: [W, H], format: 'rgba8unorm', usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING });
   const row = Math.ceil(W * 4 / 256) * 256, buf = g.createBuffer({ size: row * H, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
   const src = new OffscreenCanvas(w, h), sx = src.getContext('2d'), big = new OffscreenCanvas(W, H), bx = big.getContext('2d'), img = new ImageData(W, H);
@@ -40,9 +44,9 @@ export function used(m) {
 }
 export async function grab(m, t) { const f = frames({ media: m.id }, [Math.max(0, Math.min(m.dur - .05, t))]), s = await f.next(); if (!s) { f.close(); throw Error('No pude leer ese momento del video.'); } const c = new OffscreenCanvas(m.w, m.h); s.draw(c.getContext('2d'), 0, 0, m.w, m.h); f.close(); return c; }
 export async function rate(m) { const s = await M.get(m.id).v?.computePacketStats?.(100).catch(() => null); return s?.averagePacketRate || 30; }
-export async function makeHD(m, { kind, force, onprog, signal }) {
+export async function makeHD(m, { kind, force, goal, onprog, signal }) {
   const r = M.get(m.id); if (!r.v) throw Error('El navegador no puede leer este video fotograma a fotograma.');
-  const [a, b] = used(m), dur = b - a, up = await upscaler(kind, m.w, m.h), { W, H } = up, bitrate = 12e6; if (bitrate / 8 * dur > 1.6e9) { up.close(); throw Error('El trozo es demasiado largo. Recórtalo a menos de 17 minutos.'); }
+  const [a, b] = used(m), dur = b - a, up = await upscaler(kind, m.w, m.h, goal), { W, H } = up, bitrate = goal > 1440 ? 40e6 : 16e6; if (bitrate / 8 * dur > 1.6e9) { up.close(); throw Error(`El trozo es demasiado largo. Recórtalo a menos de ${goal > 1440 ? 5 : 13} minutos.`); }
   const cd = await codecs(W, H, bitrate), cv = document.createElement('canvas'); cv.width = W; cv.height = H; const x = cv.getContext('2d', { alpha: false });
   const out = new Output({ format: cd.ext === 'mp4' ? new Mp4OutputFormat({ fastStart: 'in-memory' }) : new WebMOutputFormat(), target: new BufferTarget() }), vs = new CanvasSource(cv, { codec: cd.v, bitrate, keyFrameInterval: 1 }); out.addVideoTrack(vs);
   const snd = r.a ? new AudioBufferSource({ codec: cd.a, bitrate: 192000 }) : null; if (snd) out.addAudioTrack(snd); await out.start();
@@ -57,7 +61,7 @@ export async function makeHD(m, { kind, force, onprog, signal }) {
       } finally { s.close(); }
     }
     if (last < 0) throw Error('No pude leer los fotogramas.'); await audio(Infinity); await out.finalize();
-    return { file: new File([out.target.buffer], m.name.replace(/\.[^.]+$/, '') + ' HD.' + cd.ext, { type: 'video/' + cd.ext }), off: a };
+    return { file: new File([out.target.buffer], m.name.replace(/\.[^.]+$/, '') + (goal > 1440 ? ' 4K.' : ' HD.') + cd.ext, { type: 'video/' + cd.ext }), off: a };
   } catch (e) { await out.cancel().catch(() => {}); throw e; } finally { up.close(); rd?.close(); }
 }
 // Pasa los clips de un archivo a otro; off es dónde empieza el nuevo dentro del viejo.
