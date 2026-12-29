@@ -5,6 +5,7 @@ export function h(tag, props = {}, ...kids) {
   e.append(...kids.flat().filter(k => k != null && k !== false)); return e;
 }
 const I = {
+  theme: '<path d="M12 3a9 9 0 1 0 0 18c1.500 0 2-1 2-2 0-1.700 1-2.500 2.500-2.500H18a3 3 0 0 0 3-3C21 7.500 17 3 12 3z"/><path d="M7.500 11.500h.01M10.500 7.500h.01M15 8h.01" stroke-width="2.600"/>',
   medios: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>', subs: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M7 14h4M14 14h3M7 10.5h2M12 10.5h5"/>',
   texto: '<path d="M5 6V4h14v2M12 4v16M9 20h6"/>', trans: '<path d="M3 5h7l4 14h7M3 19h7l1.2-4M12.8 9 14 5h7"/>', magia: '<path d="m4 20 11-11M14 4v3M20 10h-3M18.5 5.5l-2 2M9 5l.5 1.5M19 15l-1.5-.5"/>',
   clip: '<path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/>', undo: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>', redo: '<path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>',
@@ -20,7 +21,7 @@ export function dialog(...kids) { const d = $('dlg'); if (te && d.contains(te)) 
 export const closeDlg = () => $('dlg').close();
 export function slider(label, get, set, { min = 0, max = 1, step = .01, f = v => Math.round(v * 100) + '%', live, done }) {
   const o = h('output', {}, f(get())), id = 's-' + label.toLowerCase().normalize('NFD').replace(/[^a-z]+/g, '');
-  const i = h('input', { type: 'range', id, min, max, step }); i.value = get();
+  const i = h('input', { type: 'range', id, min, max, step, ariaLabel: label }); i.value = get();
   i.oninput = () => { set(+i.value); o.textContent = f(+i.value); live?.(); }; i.onchange = () => done?.();
   i.ondblclick = () => { i.value = i.defaultValue; i.oninput(); done?.(); };
   return h('label', { className: 'fld' }, label, o, i);

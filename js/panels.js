@@ -1,4 +1,5 @@
 // Paneles: medios, subtítulos, texto, transiciones, automático, ajustes del clip y exportación.
+import { ink } from './theme.js';
 import * as Mo from './model.js';
 import { $, h, icon, toast, dialog, closeDlg, slider, check, select } from './util.js';
 import { CAPS, TITLES, FILTERS, FONTS, drawCap, drawTitle, capStyle } from './engine.js';
@@ -36,7 +37,7 @@ const PAN = {
       return h('div', { className: 'med' },
         h('button', { className: 'x', title: 'Quitar del proyecto', onclick: () => { S.P.media = S.P.media.filter(k => k !== m); S.P.clips = S.P.clips.filter(c => c.media !== m.id); commit(); } }, icon('x')),
         h('button', { className: 'card', title: `Añadir «${m.name}» a la línea de tiempo`, onclick: () => A.addMedia(m) },
-          thumb((x, w, hh) => { x.fillStyle = m.kind === 'audio' ? '#a06a12' : '#111'; x.fillRect(0, 0, w, hh); if (q) { const k = Math.max(w / q.width, hh / q.height); x.drawImage(q, (w - q.width * k) / 2, (hh - q.height * k) / 2, q.width * k, q.height * k); } else if (r?.peaks) { x.fillStyle = '#ffdf9e'; for (let i = 0; i < 44; i++) { const v = Math.max(...r.peaks.subarray(i * r.peaks.length / 44 | 0, 1 + (i + 1) * r.peaks.length / 44 | 0)) / 255 * hh * .7 + 3; x.fillRect(i * 5 + 1, (hh - v) / 2, 3, v); } } }),
+          thumb((x, w, hh) => { x.fillStyle = m.kind === 'audio' ? ink('audio') : '#111'; x.fillRect(0, 0, w, hh); if (q) { const k = Math.max(w / q.width, hh / q.height); x.drawImage(q, (w - q.width * k) / 2, (hh - q.height * k) / 2, q.width * k, q.height * k); } else if (r?.peaks) { x.fillStyle = '#ffdf9e'; for (let i = 0; i < 44; i++) { const v = Math.max(...r.peaks.subarray(i * r.peaks.length / 44 | 0, 1 + (i + 1) * r.peaks.length / 44 | 0)) / 255 * hh * .7 + 3; x.fillRect(i * 5 + 1, (hh - v) / 2, 3, v); } } }),
           h('span', {}, m.name), m.dur ? h('em', {}, fmt(m.dur)) : null));
     })),
     h('h3', {}, 'Proyecto'),
@@ -80,7 +81,7 @@ const PAN = {
   trans: () => {
     const c = A.target(), cur = c?.trans;
     const card = (k, name, fn) => {
-      const cv = fn ? thumb((x, w, hh) => fn(x, ...swatch(), .46, w, hh)) : thumb((x, w, hh) => { x.fillStyle = '#2a2b2d'; x.fillRect(0, 0, w, hh); x.strokeStyle = '#a9a7a3'; x.lineWidth = 5; x.beginPath(); x.arc(110, 82, 34, 0, 7); x.moveTo(86, 106); x.lineTo(134, 58); x.stroke(); });
+      const cv = fn ? thumb((x, w, hh) => fn(x, ...swatch(), .46, w, hh)) : thumb((x, w, hh) => { x.fillStyle = ink('p2'); x.fillRect(0, 0, w, hh); x.strokeStyle = ink('dim'); x.lineWidth = 5; x.beginPath(); x.arc(110, 82, 34, 0, 7); x.moveTo(86, 106); x.lineTo(134, 58); x.stroke(); });
       let raf = 0; const x = cv.getContext('2d'), paint = p => { x.clearRect(0, 0, 220, 165); fn(x, ...swatch(), p, 220, 165); };
       const go = () => { const s = performance.now(); cancelAnimationFrame(raf); const f = () => { paint(Math.min(1, (performance.now() - s) % 1300 / 900)); raf = requestAnimationFrame(f); }; f(); };
       return h('button', { className: 'card', 'aria-pressed': (cur?.type || '') === k, title: name, onpointerenter: fn && go, onpointerleave: fn && (() => { cancelAnimationFrame(raf); paint(.46); }), onclick: () => {

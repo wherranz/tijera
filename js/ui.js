@@ -1,4 +1,5 @@
 // Arranque, vista previa, línea de tiempo y atajos.
+import { ink, initTheme, themeDialog } from './theme.js';
 import * as Mo from './model.js';
 import { $, h, icon, toast, dialog, closeDlg, store } from './util.js';
 import { render, plan, boxes, FONTS } from './engine.js';
@@ -195,8 +196,8 @@ function paint(cv, c, m, x0, cw, H, sl, vw) {
 function ruler(sl, vw) {
   const cv = $('ruler').firstChild, d = Math.min(2, devicePixelRatio || 1); cv.width = vw * d; cv.height = 26 * d; cv.style.width = vw + 'px'; cv.style.height = '26px';
   const x = cv.getContext('2d'); x.scale(d, d); x.font = '13px "Instrument Sans",sans-serif'; const st = [.1, .2, .5, 1, 2, 5, 10, 15, 30, 60, 120, 300, 600].find(s => s * zoom > 62) || 1200;
-  for (let t = Math.max(0, Math.floor(T(sl) / st) * st); X(t) < sl + vw; t += st) { const p = X(t) - sl; if (p < left - 2) continue; x.fillStyle = '#a9a7a3'; x.fillText(st < 1 ? t.toFixed(1) : fmt(t), p + 4, 17); x.fillStyle = '#55575a'; x.fillRect(p, 8, 1, 18); for (let i = 1; i < 5; i++) x.fillRect(p + i * st * zoom / 5, 20, 1, 6); }
-  x.fillStyle = '#1f2021'; x.fillRect(0, 0, left, 26);
+  for (let t = Math.max(0, Math.floor(T(sl) / st) * st); X(t) < sl + vw; t += st) { const p = X(t) - sl; if (p < left - 2) continue; x.fillStyle = ink('dim'); x.fillText(st < 1 ? t.toFixed(1) : fmt(t), p + 4, 17); x.fillStyle = ink('tick'); x.fillRect(p, 8, 1, 18); for (let i = 1; i < 5; i++) x.fillRect(p + i * st * zoom / 5, 20, 1, 6); }
+  x.fillStyle = ink('p1'); x.fillRect(0, 0, left, 26);
 }
 function snapT(t, skip) { if (!snap) return t; let b = 8 / zoom, o = t; for (const q of [0, S.t, ...S.P.clips.filter(c => c !== skip).flatMap(c => [c.start, end(c)])]) if (Math.abs(q - t) < b) { b = Math.abs(q - t); o = q; } line(o !== t ? o : null); return o; }
 function line(t) { let e = sc.querySelector('.snap'); if (t == null) return e?.remove(); if (!e) sc.append(e = h('div', { className: 'snap' })); e.style.left = X(t) + 'px'; e.style.height = 26 + lanes.offsetHeight + 'px'; }
@@ -268,6 +269,7 @@ async function boot() {
     const f = c ? { z: () => Mo.travel(e.shiftKey ? 1 : -1), y: () => Mo.travel(1), d: dup }[k] : { ' ': () => $('play').click(), s: split, q: () => trimTo('l'), w: () => trimTo('r'), a: () => $('detach').click(), delete: () => del(e.shiftKey), backspace: () => del(e.shiftKey), arrowleft: () => { A.pause(); A.seek(S.t - (e.shiftKey ? 1 : 1 / 30)); }, arrowright: () => { A.pause(); A.seek(S.t + (e.shiftKey ? 1 : 1 / 30)); }, x: () => A.crop(), home: () => A.seek(0), end: () => A.seek(total()) }[k];
     if (f) { e.preventDefault(); if (e.target.blur && k === ' ') e.target.blur(); f(); }
   });
+  $('theme').append(icon('theme')); $('theme').onclick = themeDialog; initTheme(() => { timeline(); Pa.panel(tab === 'clip' ? 'medios' : tab); });
   $('projects').append(icon('folder'), h('span', {}, 'Proyectos')); $('projects').onclick = () => A.projects();
   let r = null, id = null;
   try { await Pr.migrate(); id = await store.get('kv', 'cur'); r = id && await Pr.load(id); if (!r) { id = (await Pr.list())[0]?.id; r = id && await Pr.load(id); } } catch (e) { console.warn(e); if (e?.name === 'SecurityError' || e?.name === 'InvalidStateError') saved(false); }

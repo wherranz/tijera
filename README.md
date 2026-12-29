@@ -44,3 +44,7 @@ Licencias: WebSR y WebSR WebGL (MIT), Real-ESRGAN (BSD-3-Clause), rnnoise-wasm (
 ## Navegadores
 
 Todo funciona en el navegador, sin cuentas ni servicios externos, en las versiones actuales de Chrome, Edge, Firefox y Safari. `js/moments.js` busca los mejores momentos con reglas locales sobre la transcripción. Si el navegador no descodifica audio por partes (Safari anterior al 26), se descodifica el archivo entero.
+
+## Temas
+
+`js/theme.js` cambia los colores de la interfaz y recuerda la elección en este navegador. Cada tema es una línea de variables en `css/app.css`; para añadir otro, copia una y ponle nombre en `THEMES`.

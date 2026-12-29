@@ -1,9 +1,11 @@
 <!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8">
 <title>Tijera editor de video</title>
-<meta name="claude:search" content="Editor de video multipista que funciona en el navegador, parecido a CapCut y Opus Clip. Permite recortar y unir videos, separar y mover el audio, añadir transiciones, títulos, filtros y música, crear subtítulos animados palabra por palabra a partir de la voz, quitar silencios, encontrar los mejores momentos y exportar en MP4. Interfaz oscura con vista previa y línea de tiempo.">
+<meta name="claude:search" content="Editor de video multipista que funciona en el navegador, parecido a CapCut y Opus Clip. Permite recortar y unir videos, separar y mover el audio, añadir transiciones, títulos, filtros y música, crear subtítulos animados palabra por palabra a partir de la voz, quitar silencios, encontrar los mejores momentos y exportar en MP4. Vista previa, línea de tiempo y varios temas de color, claros y oscuros.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Bangers&family=Bebas+Neue&family=Instrument+Sans:wght@400;500;600;700&family=Lora:wght@700&family=Luckiest+Guy&family=Montserrat:wght@900&family=Oswald:wght@700&family=Permanent+Marker&family=Poppins:wght@800&family=Rubik:wght@800&display=swap">
+<meta name="theme-color" id="tcolor" content="#1f2021">
+<script>try{var t=localStorage.getItem('tijera-tema')||'carbon';document.documentElement.dataset.tema=t==='auto'?matchMedia('(prefers-color-scheme: light)').matches?'claro':'carbon':t}catch(e){}</script>
 <link rel="stylesheet" href="css/app.css">
 <script type="importmap">{"imports":{"mediabunny":"./vendor/mediabunny.js","@mediabunny/aac-encoder":"./vendor/aac-encoder.js"}}</script>
 </head><body data-tab="medios">
@@ -13,6 +15,7 @@
   <input id="name" aria-label="Nombre del proyecto" maxlength="80">
   <span id="saved" role="status"></span>
   <button id="undo" class="ic" title="Deshacer (Ctrl+Z)"></button><button id="redo" class="ic" title="Rehacer (Ctrl+Mayús+Z)"></button>
+  <button id="theme" class="ic" title="Apariencia: cambiar los colores del editor"></button>
   <claude-share></claude-share>
   <button id="export" class="go">Exportar</button>
 </header>
