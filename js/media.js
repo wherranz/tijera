@@ -24,12 +24,17 @@ export async function importFile(file) {
 }
 export function attach(m, file) { M.set(m.id, { file, url: URL.createObjectURL(file), peaks: null, thumbs: [], prog: 0 }); return m; }
 
-// Pista de voz mejorada de un archivo (ver voice.js).
+// Pista de voz mejorada de un archivo (ver voice.js). Solo lleva los tramos usados: el nombre guarda
+// el modo y los tramos [desde, hasta, posición en la pista]. Sin esos datos, cubre el archivo entero.
 export async function attachVoz(id, file) {
   const r = M.get(id); if (!r) return; const a = await new Input({ formats: ALL_FORMATS, source: new BlobSource(file) }).getPrimaryAudioTrack();
-  if (r.voz) URL.revokeObjectURL(r.voz.url); r.voz = { file, a, url: URL.createObjectURL(file) };
+  let i = {}; try { i = JSON.parse(file.name); } catch { }
+  if (r.voz) URL.revokeObjectURL(r.voz.url); r.voz = { file, a, url: URL.createObjectURL(file), mode: i.mode, segs: i.segs || [[0, Infinity, 0]] };
 }
-const clean = c => (c.voz && M.get(c.media)?.voz) || null;
+const seg = c => M.get(c.media)?.voz?.segs.find(([a, b]) => a <= c.in + .05 && b >= Math.min(mediaOf(c).dur, c.in + c.dur * c.speed) - .05);
+export const vozOk = c => !!seg(c);
+// Pista mejorada del clip y cuánto hay que correr el tiempo dentro de ella. Si el clip se sale de lo mejorado, nada.
+const clean = c => { const s = c.voz && seg(c); return s ? { ...M.get(c.media).voz, d: s[2] - s[0] } : null; };
 
 // Trozos de sonido desde un instante. Donde el navegador no descodifica audio por partes se usa el archivo ya descodificado entero.
 async function* slices(b, from) {
@@ -134,7 +139,7 @@ export function sync(t, ops) {
     for (const [key, src, au] of parts) {
     if (src && !au) continue; keep.add(key);
     const p = need(c, key, src), el = p.el, on = (vis.has(c) && !(src && c.type === 'video')) || (au && t >= sp.s && t < sp.e);
-    const raw = srcTime(c, on ? t : Math.max(t, sp.s0)), want = Math.max(0, Math.min(m.dur - .03, raw)), hold = raw < 0 || raw > m.dur - .03;
+    const raw = srcTime(c, on ? t : Math.max(t, sp.s0)), want = Math.max(0, Math.min(m.dur - .03, raw) + (src ? src.d : 0)), hold = raw < 0 || raw > m.dur - .03;
     const g = on && S.playing && au ? gainAt(c, t, sp) : 0;
     if (p.g) p.g.gain.setTargetAtTime(g, ac.currentTime, .012); else { el.volume = Math.min(1, g); el.muted = !g; }
     const off = el.currentTime - want;
@@ -166,7 +171,7 @@ class Fifo {                                              // cola de muestras es
 }
 export class Reader {                                            // lee un clip a la frecuencia de salida, con velocidad sin cambiar el tono
   constructor(c, from, rate) {
-    const r = M.get(c.media), it = buffers(clean(c)?.a || r.a, from); let pos = null;
+    const r = M.get(c.media), vz = clean(c); if (vz) from = Math.max(0, from + vz.d); const it = buffers(vz ? vz.a : r.a, from); let pos = null;
     this.rate = rate; this.speed = c.speed; this.p = 0; this.out = 0;
     this.f = new Fifo(async f => {
       const { value, done } = await it.next(); if (done) return false;

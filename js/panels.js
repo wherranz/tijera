@@ -3,7 +3,7 @@ import * as Mo from './model.js';
 import { $, h, icon, toast, dialog, closeDlg, slider, check, select } from './util.js';
 import { CAPS, TITLES, FILTERS, FONTS, drawCap, drawTitle, capStyle } from './engine.js';
 import { TRANS } from './transitions.js';
-import { mono16k, audible } from './media.js';
+import { mono16k, audible, vozOk } from './media.js';
 import { silences, transcribe, stop } from './speech.js';
 import { best } from './moments.js';
 import { exportVideo } from './export.js';
@@ -215,7 +215,7 @@ export function props() {
   if (m && m.kind !== 'image') {
     k.push(h('h3', {}, 'Tiempo y sonido'), ((e0) => slider('Velocidad', () => Math.log2(c.speed), v => { const s = Math.round(2 ** v * 20) / 20; c.dur = c.dur * c.speed / s; c.speed = s; }, { min: -2, max: 2, step: .05, f: v => (Math.round(2 ** v * 20) / 20).toFixed(2) + '×', live: () => { live(); A.timeline(); }, done: () => A.speed(c, e0) }))(end(c)));
     if (m.hasAudio && !c.silent) k.push(slider('Volumen', () => c.vol, set('vol'), { max: 2, live, done }));
-    if (m.hasAudio && !c.silent) k.push(check('Mejorar la voz', c.voz, v => A.voiceJob([m], v, m.voz || 'natural')), c.voz ? select('Limpieza', m.voz || 'natural', { natural: 'Natural', fuerte: 'Fuerte' }, v => A.voiceJob([m], true, v)) : '');
+    if (m.hasAudio && !c.silent) k.push(check('Mejorar la voz', c.voz, v => A.voiceJob([m], v, m.voz || 'natural')), c.voz ? select('Limpieza', m.voz || 'natural', { natural: 'Natural', fuerte: 'Fuerte' }, v => A.voiceJob([m], true, v)) : '', c.voz && !vozOk(c) ? h('div', {}, h('p', {}, 'Alargaste el clip: suena el original hasta que mejores la parte nueva.'), h('button', { className: 'wide', id: 'vozmas', style: 'margin-bottom:10px', onclick: () => A.voiceJob([m], true, m.voz || 'natural') }, 'Mejorar lo que falta')) : '');
     if (c.type === 'video' && m.hasAudio) k.push(c.silent ? h('button', { className: 'wide', onclick: () => { c.silent = false; commit(); } }, 'Recuperar el audio del video') : h('button', { className: 'wide', onclick: () => A.detach(c) }, icon('audio'), ' Separar el audio'));
   }
   if (c.media) k.push(slider('Entrada suave', () => c.fadeIn, set('fadeIn'), { max: 5, step: .1, f: v => v.toFixed(1) + ' s', ...o }), slider('Salida suave', () => c.fadeOut, set('fadeOut'), { max: 5, step: .1, f: v => v.toFixed(1) + ' s', ...o }));
@@ -243,7 +243,7 @@ async function reframeAll() {
 }
 // Voz e imagen de todo el proyecto.
 function better() {
-  const vs = S.P.media.filter(m => m.kind === 'video' && S.P.clips.some(c => c.media === m.id && c.type === 'video')), voz = S.P.media.filter(m => m.kind === 'video' && m.hasAudio && S.P.clips.some(c => c.media === m.id && audible(c))), low = vs.filter(m => !m.hd), on = voz.length && voz.every(m => S.P.clips.every(c => c.media !== m.id || c.voz || !audible(c)));
+  const vs = S.P.media.filter(m => m.kind === 'video' && S.P.clips.some(c => c.media === m.id && c.type === 'video')), voz = S.P.media.filter(m => m.kind === 'video' && m.hasAudio && S.P.clips.some(c => c.media === m.id && audible(c))), low = vs.filter(m => !m.hd), on = voz.length && voz.every(m => S.P.clips.every(c => c.media !== m.id || (c.voz && vozOk(c)) || !audible(c)));
   return [h('h3', {}, 'Mejorar la voz'), h('p', {}, 'Quita ruido de fondo, iguala el volumen y da claridad.'), h('button', { className: 'wide', id: 'vozall', disabled: !voz.length, onclick: () => A.voiceJob(voz, !on, voz[0].voz || 'natural') }, on ? 'Volver al sonido original' : 'Mejorar la voz de los videos'),
     h('h3', {}, 'Mejorar la imagen'), h('p', {}, !vs.length ? 'Añade primero un video.' : low.length ? 'Sube los videos a Full HD o 4K, o limpia los que ya son HD y no se ven bien.' : 'Tus videos ya están mejorados.'), ...low.map(m => h('button', { className: 'wide', style: 'margin-bottom:6px', onclick: () => A.hdDialog(m) }, `${m.name}, ${Math.min(m.w, m.h)}p`))];
 }
@@ -281,7 +281,9 @@ function useMoment(m) {
 export function leave() { if (st.busy) { st.busy = null; stop(); } st.rf?.ctl.abort(); st.rf = null; Object.assign(st, { voice: '', moments: null, sil: null, view: 'texto', a: -1, b: -1, more: false }); }
 export function reset() { st.sil = null; }
 
-export function exportDialog() {
+export async function exportDialog() {
+  // Si algún clip con voz mejorada se alargó, se completa antes de exportar.
+  const vz = S.P.media.filter(m => S.P.clips.some(c => c.media === m.id && c.voz && audible(c) && !vozOk(c))); for (const m of vz) await A.voiceJob([m], true, m.voz || 'natural');
   if (!S.P.clips.length) return toast('Añade algo a la línea de tiempo primero');
   A.pause(); const o = { res: 1080, fps: 30, quality: 1 };
   dialog(h('h2', {}, 'Exportar video'), h('p', {}, `Formato ${S.P.ratio}, ${fmt(total(), 1)} de duración.`),

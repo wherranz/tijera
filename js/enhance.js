@@ -1,9 +1,9 @@
 // Ventanas de mejora de voz y de imagen.
 import * as Mo from './model.js';
 import { $, h, toast, dialog, closeDlg, select, slider } from './util.js';
-import { enhanceVoice, wav } from './voice.js';
+import { enhanceVoice, pack } from './voice.js';
 import { backend, noGpu, goals, kinds, upscaler, makeHD, swapMedia, used, grab, rate } from './hd.js';
-import { attachVoz } from './media.js';
+import { attachVoz, audible, vozOk } from './media.js';
 const { S, M, commit, clip } = Mo;
 let A; export const setEnhanceActions = a => { A = a; };
 const span = s => (s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
@@ -17,14 +17,15 @@ export async function voiceJob(list, on, mode) {
   A.pause();
   const mark = v => { for (const c of S.P.clips) if (list.some(m => m.id === c.media) && (c.type === 'video' || c.type === 'audio')) c.voz = v; commit(); };
   if (!on) { mark(false); return toast('Suena el sonido original'); }
-  const todo = list.filter(m => !M.get(m.id)?.voz || m.voz !== mode || M.get(m.id).vozMode !== undefined && M.get(m.id).vozMode !== mode);
+  // Solo se procesa si falta algún tramo de los que suenan o cambió la limpieza.
+  const todo = list.filter(m => (M.get(m.id)?.voz?.mode || m.voz) !== mode || S.P.clips.some(c => c.media === m.id && audible(c) && !vozOk(c)));
   if (todo.length) {
     const j = busy('Mejorando la voz'); let n = 0;
-    try { for (const m of todo) { const b = await enhanceVoice(m, mode, p => j.set((n + p) / todo.length), j.signal); m.voz = mode; M.get(m.id).vozMode = mode; A.keep(m.id + ':voz', b, m.name); n++; } }
+    try { for (const m of todo) { const b = await enhanceVoice(m, mode, p => j.set((n + p) / todo.length), j.signal); m.voz = mode; A.keep(m.id + ':voz', b, m.name); n++; } }
     catch (e) { closeDlg(); failed(e); commit(); return; }
     closeDlg();
   }
-  mark(true); toast('Voz mejorada. Dale a reproducir para oírla.', 4500);
+  for (const m of list) m.voz = mode; mark(true); toast('Voz mejorada. Dale a reproducir para oírla.', 4500);
 }
 
 export async function hdDialog(m, c) {
@@ -54,7 +55,7 @@ async function start(m, o) {
   try {
     const pid = S.pid, r = await makeHD(m, { ...o, signal: j.signal, onprog: (p, cv, n) => { if (n % 3 === 1) pv.getContext('2d').drawImage(cv, 0, 0, pv.width, pv.height); const s = (performance.now() - t0) / 1000; j.set(p, `${Math.floor(p * 100)}%` + (n > 4 ? `, quedan unos ${span(s / p * (1 - p))}` : '')); } }); if (pid !== S.pid) return;
     const nm = await A.adopt(r.file, { hd: { from: m.id, off: r.off } }), v = M.get(m.id).voz;
-    if (v) { const q = wav(new Int16Array(await v.file.slice(44 + Math.round(r.off * 48000) * 2, 44 + Math.round((r.off + nm.dur) * 48000) * 2).arrayBuffer())); await attachVoz(nm.id, q); nm.voz = m.voz; M.get(nm.id).vozMode = m.voz; A.keep(nm.id + ':voz', q, nm.name); }
+    if (v) { const q = pack(v.file, v.mode || m.voz, v.segs.map(([a, b, p]) => [a - r.off, Math.min(b, m.dur) - r.off, p])); await attachVoz(nm.id, q); nm.voz = m.voz; A.keep(nm.id + ':voz', q, nm.name); }
     swapMedia(m.id, nm.id, r.off); closeDlg(); commit(); toast(`Listo: ahora está en ${nm.w} × ${nm.h}`, 5000);
   } catch (e) { closeDlg(); failed(e); } finally { lock?.release().catch(() => {}); }
 }
