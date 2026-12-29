@@ -30,3 +30,7 @@ Las funciones que usan Claude solo aparecen cuando la página se abre en claude.
 ## Reencuadre
 
 `js/layout.js` calcula qué parte del original va en cada panel, `js/crop.js` es la ventana para elegirlo y `js/reframe.js` busca caras, cambios de plano y objetos. La detección de caras usa YuNet (`models/caras.bin`, licencia MIT, opencv/opencv_zoo) y corre en el navegador: el video no se sube.
+
+## Proyectos
+
+`js/projects.js` guarda todos los proyectos en IndexedDB, en este navegador. Los proyectos comparten archivos por su id, y un archivo solo se borra cuando ningún proyecto lo usa.

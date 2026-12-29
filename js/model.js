@@ -2,7 +2,7 @@
 export const RATIOS = { '9:16': [1080, 1920], '16:9': [1920, 1080], '1:1': [1080, 1080], '4:5': [1080, 1350], '3:4': [1080, 1440] };
 export const EPS = 0.04;
 let seq = Date.now() % 1e9;
-export const uid = p => p + (seq++).toString(36);
+export const uid = p => p + (seq++).toString(36) + Math.random().toString(36).slice(2, 6);
 
 export const defCaps = () => ({ preset: 'impacto', x: 0, y: 0.24, size: 1, group: 4, color: null, active: null, upper: null, font: null });
 export const newProject = () => ({
@@ -13,7 +13,7 @@ export const newProject = () => ({
 });
 
 // S.P es el proyecto vivo; M guarda lo que no se serializa (archivos, ondas, miniaturas).
-export const S = { P: newProject(), t: 0, playing: false, sel: null, cut: null, hist: [], hi: -1 };
+export const S = { pid: null, P: newProject(), t: 0, playing: false, sel: null, cut: null, hist: [], hi: -1 };
 export const M = new Map();
 export const hooks = { change() {}, commit() {} };
 

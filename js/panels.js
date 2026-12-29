@@ -39,7 +39,7 @@ const PAN = {
           h('span', {}, m.name), m.dur ? h('em', {}, fmt(m.dur)) : null));
     })),
     h('h3', {}, 'Proyecto'),
-    h('button', { className: 'wide', onclick: () => A.blank() }, 'Vaciar y empezar de nuevo'),
+    h('div', { className: 'row' }, h('button', { onclick: () => A.projects() }, 'Mis proyectos'), h('button', { id: 'mnew', onclick: () => A.create().catch(() => A.blank()) }, 'Proyecto nuevo')),
   ],
   subs: () => {
     const cp = S.P.caps, list = Mo.capClips(), sty = capStyle(cp);
@@ -277,9 +277,10 @@ async function rewrite(what) {
   } catch (e) { console.error(e); commit(); aiErr(e); }
 }
 async function moments(ev) {
-  const b = ev.target; b.disabled = true; b.textContent = 'Claude está leyendo…'; const T = total();
+  const b = ev.target; b.disabled = true; b.textContent = 'Claude está leyendo…'; const T = total(), pid = S.pid;
   try {
     const r = await A.ai.json(`Eres editor de clips cortos para redes. Esta es la transcripción de un video de ${Math.round(T)} segundos; cada línea empieza por su segundo de inicio.\n${Mo.capClips().map(c => `${c.start.toFixed(1)} ${c.words.map(w => w.w).join(' ')}`).join('\n')}\n\nElige hasta 6 fragmentos con gancho que se entiendan solos, de 15 a 75 segundos si el video lo permite, que empiecen y terminen en frase completa. Devuelve SOLO JSON: [{"inicio":segundos,"fin":segundos,"titulo":"menos de 8 palabras","motivo":"una frase corta en español"}], del mejor al peor.`);
+    if (pid !== S.pid) return;
     st.moments = (Array.isArray(r) ? r : []).map(m => ({ inicio: Math.max(0, +m.inicio), fin: Math.min(T, +m.fin), titulo: String(m.titulo || 'Fragmento'), motivo: String(m.motivo || '') })).filter(m => m.fin - m.inicio > 1);
     if (!st.moments.length) toast('No encontré fragmentos que se entiendan solos');
   } catch (e) { console.error(e); aiErr(e); }
@@ -288,6 +289,8 @@ async function moments(ev) {
 function useMoment(m) {
   A.pause(); const T = total(); if (m.fin < T) Mo.cutRange(m.fin, T + 1); Mo.cutRange(0, m.inicio); S.P.ratio = '9:16'; st.moments = null; st.sil = null; S.sel = S.cut = null; A.seek(0); commit(); A.fit(); toast('Fragmento listo. Con Deshacer vuelves al video completo.', 5000);
 }
+// Al cambiar de proyecto: se para lo que esté en marcha y se olvida lo del anterior.
+export function leave() { if (st.busy) { st.busy = null; stop(); } st.rf?.ctl.abort(); st.rf = null; Object.assign(st, { voice: '', moments: null, sil: null, view: 'texto', a: -1, b: -1, more: false }); }
 export function reset() { st.sil = null; }
 
 export function exportDialog() {

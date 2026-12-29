@@ -6,6 +6,7 @@ import { importFile, attach, analyse, player, sync, liveSource, PPS, audible } f
 import * as Pa from './panels.js';
 import { claude } from './speech.js';
 import { demo } from './demo.js';
+import * as Pr from './projects.js';
 import { newLay, panes, cropAt, setCrop } from './layout.js';
 import { cropDialog, setCropActions, subject, framed } from './crop.js';
 const { S, M, commit, clip, end, total, fmt, RATIOS } = Mo;
@@ -38,23 +39,42 @@ const A = {
   },
   pip(c) { c.trans = null; Mo.place(c, Mo.addTrack('video'), Math.min(S.t, Math.max(0, total() - .1))); Object.assign(c, { fit: 'contain', scale: .45, x: .22, y: -.26, rad: .15 }); tidy(); commit(); toast('Ahora va encima. Muévelo en la vista previa.'); },
   speed(c, e0) { const nx = Mo.onTrack(c.track).find(k => k !== c && k.start >= e0 - .05), d = nx ? end(c) - nx.start : 0; if (d > .001) for (const k of S.P.clips) if (k !== c && k.start >= e0 - .05 && (c.track === Mo.mainTrack().id || k.track === c.track)) k.start += d; commit(); },
-  blank() { dialog(h('h2', {}, '¿Vaciar el proyecto?'), h('p', {}, 'Se quitan los clips y archivos de este proyecto. Tus archivos originales no se tocan.'), h('div', { className: 'row' }, h('button', { onclick: closeDlg }, 'Cancelar'), h('button', { className: 'go', onclick: () => { closeDlg(); fresh(); } }, 'Vaciar'))); },
+  blank() { dialog(h('h2', {}, '¿Vaciar el proyecto?'), h('p', {}, 'Se quitan los clips y archivos de este proyecto. Tus archivos originales no se tocan.'), h('div', { className: 'row' }, h('button', { onclick: closeDlg }, 'Cancelar'), h('button', { className: 'go', onclick: () => { closeDlg(); fresh('Mi video'); } }, 'Vaciar'))); },
   fit() { const T = Math.max(4, total()); zoom = Math.max(.5, Math.min(400, (sc.clientWidth - left - 40) / T)); $('zoom').value = Math.log2(zoom); sc.scrollLeft = 0; timeline(); },
 };
 A.crop = c => cropDialog(c?.id ? c : undefined);
-Pa.setActions(A); setCropActions(A);
-function fresh() { player.pause(); player.clear(); S.P = Mo.newProject(); S.sel = S.cut = null; S.t = 0; Mo.resetHistory(); size(); }
+Pa.setActions(A); setCropActions(A); Pr.setProjectActions(A);
+// Cambia el proyecto abierto. Lo que estuviera a medias en el anterior se detiene.
+function swap(P, id, files) {
+  if (sv) Pr.save().catch(() => {});                      // el último cambio del anterior, aunque llegue justo ahora
+  Pa.leave(); player.pause(); player.clear(); for (const r of M.values()) URL.revokeObjectURL(r.url); M.clear();
+  S.pid = id; S.P = P; S.sel = S.cut = null; S.t = 0; for (const [m, f] of files || []) attach(m, f);
+  Mo.resetHistory(); clearTimeout(sv); sv = null; size(); A.fit();
+  for (const m of P.media) analyse(m, () => { timeline(); draw(); }).then(lazyPanel).catch(console.error);
+}
+function fresh(name) { const P = Mo.newProject(); P.name = name; swap(P, Pr.newId()); }
+Object.assign(A, {
+  projects: Pr.projectsDialog,
+  async flush() { if (!sv) return; clearTimeout(sv); sv = null; await Pr.save(); },
+  async open(id) { await A.flush().catch(() => {}); const r = await Pr.load(id); if (!r) throw Error('Ese proyecto ya no está.'); swap(r.P, id, r.files); store.set('kv', 'cur', id).catch(() => {}); saved(true); toast(r.lost ? `Faltan ${r.lost} archivos de este proyecto. Vuelve a añadirlos.` : `«${r.P.name}» abierto`, r.lost ? 7000 : 2500); },
+  async create() { await A.flush().catch(() => {}); fresh(await Pr.freshName()); await Pr.save(); saved(true); A.tab('medios'); toast('Proyecto nuevo. Añade tus videos.'); },
+  async rename(id, name) { if (id === S.pid) { S.P.name = name; commit(); return A.flush(); } const P = JSON.parse(await store.get('kv', 'p:' + id)); P.name = name; await store.set('kv', 'p:' + id, JSON.stringify(P)); await store.set('kv', 'm:' + id, { ...await store.get('kv', 'm:' + id), name }); },
+  // Antes de borrar el que está abierto se cierra, para que no se vuelva a guardar.
+  async leaving(id) { if (id !== S.pid || S.P.demo) return; await A.flush().catch(() => {}); fresh('Mi video'); },
+  async after() { const l = await Pr.list(); if (l.length) await A.open(l[0].id); else await A.create(); },
+});
 async function addFiles(files, at) {
   files = [...files]; if (!files.length) return;
-  if (S.P.demo) fresh();
-  let first = true;
+  if (S.P.demo) fresh(await Pr.freshName());
+  navigator.storage?.persist?.().catch(() => {});       // pide que el navegador no lo borre por su cuenta
+  const pid = S.pid; let first = true;
   for (const f of files) {
     toast(`Abriendo ${f.name}…`, 20000);
     try {
-      const m = await importFile(f); S.P.media.push(m);
+      const m = await importFile(f); if (pid !== S.pid) { URL.revokeObjectURL(M.get(m.id)?.url); M.delete(m.id); return; } S.P.media.push(m);
       if (S.P.media.length === 1 && m.kind !== 'audio') { const r = m.w / m.h; S.P.ratio = r > 1.2 ? '16:9' : r > .9 ? '1:1' : r > .77 ? '4:5' : r > .65 ? '3:4' : '9:16'; size(); }
       A.addMedia(m, first ? at : undefined); first = false; toast(`${m.name} añadido`);
-      store.set('files', m.id, f).catch(() => { $('saved').textContent = 'Sin espacio para guardar'; });
+      store.set('files', m.id, f).catch(e => { full ||= e?.name === 'QuotaExceededError'; saved(false); if (full) toast(`No queda espacio para guardar «${m.name}». Borra algún proyecto o exporta antes de cerrar.`, 9000); });
       analyse(m, () => { timeline(); draw(); if (tab === 'medios' && M.get(m.id).prog !== 0) lazyPanel(); }).then(() => { lazyPanel(); }).catch(console.error);
     } catch (e) { console.error(e); toast(e.message, 6000); }
   }
@@ -204,7 +224,9 @@ sc.addEventListener('wheel', e => { if (e.ctrlKey || e.metaKey) { e.preventDefau
 
 // ---- Interfaz ----
 function ui() { timeline(); draw(); $('undo').disabled = S.hi < 1; $('redo').disabled = S.hi >= S.hist.length - 1; $('play').replaceChildren(icon(S.playing ? 'pause' : 'play')); $('play').title = (S.playing ? 'Pausar' : 'Reproducir') + ' (espacio)'; if (!document.activeElement?.matches('#ttl, #words input')) Pa.props(); if (tab === 'trans') Pa.panel('trans'); }
-let sv; const T1 = () => { clearTimeout(sv); sv = setTimeout(async () => { try { await store.set('kv', 'project', JSON.stringify(S.P)); $('saved').textContent = 'Guardado en este dispositivo'; } catch { $('saved').textContent = 'No se guarda en este navegador'; } }, 250); };
+let sv = null, full = false; const saved = ok => { $('saved').textContent = ok && !full ? 'Guardado en este dispositivo' : full ? 'Sin espacio para guardar' : 'No se guarda en este navegador'; };
+const T1 = () => { clearTimeout(sv); sv = S.P.demo ? null : setTimeout(async () => { sv = null; try { await Pr.save(); saved(true); } catch { saved(false); } }, 250); };
+addEventListener('visibilitychange', () => { if (document.hidden) A.flush().catch(() => {}); });
 Mo.hooks.commit = () => { T1(); Pa.reset(); };
 Mo.hooks.change = () => { if ($('name').value !== S.P.name) $('name').value = S.P.name; if (view.dataset.r !== S.P.ratio) { view.dataset.r = S.P.ratio; size(); } ui(); if (tab !== 'trans') Pa.panel(tab === 'clip' ? 'medios' : tab); };
 let lastHead = -1;
@@ -242,14 +264,12 @@ async function boot() {
     const f = c ? { z: () => Mo.travel(e.shiftKey ? 1 : -1), y: () => Mo.travel(1), d: dup }[k] : { ' ': () => $('play').click(), s: split, q: () => trimTo('l'), w: () => trimTo('r'), a: () => $('detach').click(), delete: () => del(e.shiftKey), backspace: () => del(e.shiftKey), arrowleft: () => { A.pause(); A.seek(S.t - (e.shiftKey ? 1 : 1 / 30)); }, arrowright: () => { A.pause(); A.seek(S.t + (e.shiftKey ? 1 : 1 / 30)); }, x: () => A.crop(), home: () => A.seek(0), end: () => A.seek(total()) }[k];
     if (f) { e.preventDefault(); if (e.target.blur && k === ' ') e.target.blur(); f(); }
   });
-  let ok = false;
-  try {
-    const j = await store.get('kv', 'project'); const P = j && JSON.parse(j);
-    if (P && !P.demo && P.media.length) { for (const m of P.media) { const f = await store.get('files', m.id); if (f) attach(m, f); } P.media = P.media.filter(m => M.has(m.id)); P.clips = P.clips.filter(c => !c.media || M.has(c.media)); S.P = P; ok = P.media.length > 0; const live = new Set(P.media.map(m => m.id)); for (const k of await store.keys('files')) if (!live.has(k)) store.del('files', k); }
-  } catch (e) { console.warn(e); }
-  if (!ok) await demo();
-  Mo.resetHistory(); A.fit(); requestAnimationFrame(loop);
-  for (const m of S.P.media) analyse(m, () => { timeline(); draw(); }).then(lazyPanel).catch(console.error);
+  $('projects').append(icon('folder'), h('span', {}, 'Proyectos')); $('projects').onclick = () => A.projects();
+  let r = null, id = null;
+  try { await Pr.migrate(); id = await store.get('kv', 'cur'); r = id && await Pr.load(id); if (!r) { id = (await Pr.list())[0]?.id; r = id && await Pr.load(id); } } catch (e) { console.warn(e); if (e?.name === 'SecurityError' || e?.name === 'InvalidStateError') saved(false); }
+  if (r) { swap(r.P, id, r.files); if (r.lost) toast(`Faltan ${r.lost} archivos de este proyecto. Vuelve a añadirlos.`, 7000); }
+  else { S.pid = Pr.newId(); await demo(); Mo.resetHistory(); A.fit(); for (const m of S.P.media) analyse(m, () => { timeline(); draw(); }).then(lazyPanel).catch(console.error); }
+  requestAnimationFrame(loop); Pr.sweep().catch(console.warn);
   fetch('models/index.json').then(r => r.json()).then(l => { A.models = l; if (tab === 'subs') Pa.panel('subs'); }).catch(() => {});
   claude('sample').then(s => { A.ai = s; if (s && (tab === 'subs' || tab === 'magia')) Pa.panel(tab); });
   Promise.all(Object.entries(FONTS).map(([f, w]) => document.fonts.load(`${w} 40px "${f}"`, 'Añ').catch(() => {}))).then(() => { draw(); if (tab !== 'medios') Pa.panel(tab); });
